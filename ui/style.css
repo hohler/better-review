@@ -109,6 +109,8 @@ tr.add td.no { border-left-color: var(--green); color: var(--green); }
 tr.del { background: var(--del); }
 tr.del td.no { border-left-color: var(--red); color: var(--red); }
 tr.gap td { text-align: center; color: var(--muted); font-family: var(--sans); padding: 6px 0; }
+.file .scroll { container-type: inline-size; }
+tr.gap span { display: block; position: sticky; left: 0; width: 100cqw; }
 tr.note td { padding: 8px 16px 8px 60px; font-family: var(--sans); font-size: 13px; line-height: 1.5; white-space: normal; border-block: 1px solid var(--line); background: var(--bg); }
 
 .hljs-keyword, .hljs-built_in, .hljs-type, .hljs-selector-tag, .hljs-meta { color: light-dark(#a0328c, #d38fd0); }

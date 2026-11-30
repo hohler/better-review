@@ -1,4 +1,4 @@
-import { GENERATED, TEST, markdown, symbolIndex, symbolTarget, defSnippet, mdTokens, mdWrap, mdPrefix, mdEnter, mdIndent, mdLink, mdBlock, tourHunks, tourInput, normalizeTour, parseDiff, normalizeGuide, guideInput } from './lib.js';
+import { isGenerated, TEST, markdown, symbolIndex, symbolTarget, defSnippet, mdTokens, mdWrap, mdPrefix, mdEnter, mdIndent, mdLink, mdBlock, tourHunks, tourInput, normalizeTour, parseDiff, normalizeGuide, guideInput } from './lib.js';
 
 const { invoke } = window.__TAURI__.core;
 const side = document.getElementById('side');
@@ -684,8 +684,9 @@ function fileEl(f, hidden, ctx, only) {
     const tbody = h('tbody');
     // A gap row loads the file at the PR's commit on click and swaps itself for lines from..to (to = null: end of file).
     const expander = (from, to, label) => {
-      const cell = h('td', { colSpan: 2, textContent: label, title: 'Show unchanged lines' });
-      const tr = h('tr', { className: 'gap' }, cell);
+      // The label is a span pinned to the visible width: centred in a wide table it would sit off screen.
+      const cell = h('span', { textContent: label });
+      const tr = h('tr', { className: 'gap' }, h('td', { colSpan: 2, title: 'Show unchanged lines' }, cell));
       tr.onclick = async () => {
         cell.textContent = 'Loading…';
         try {
@@ -770,7 +771,7 @@ function draw(repo, id, data, guide) {
   guide ??= guideDone.get(key(repo, id)); // may have arrived since the caller looked (background preparation)
   tourNav = null;
   const aiKey = `${repo}-${id}-${pr.source.commit.hash}`; // same key the backend gets, so progress events match
-  const core = files.filter((f) => !GENERATED.test(f.path));
+  const core = files.filter((f) => !isGenerated(f));
   const g = guide ?? normalizeGuide(null, files);
   const byPath = Object.fromEntries(files.map((f) => [f.path, f]));
   const comments = (pr._comments ?? []).filter((c) => !c.deleted);
