@@ -471,7 +471,8 @@ function threadEl(root, comments, post, lang) {
       post({ remove: c.id }).catch((e) => (del.textContent = String(e)));
     };
     const mine = isMe(c.user?.uuid) && !c.readonly;
-    return h('div', { className: 'comment' }, h('div', { className: 'chead' }, h('b', { textContent: c.user?.display_name ?? '?' }), h('small', { textContent: `${ago(c.created_on)}${c === root && root.resolution ? ' · resolved' : ''}` }), c.pending && h('span', { className: 'tag pending', textContent: 'Pending', title: `Only you see this until you finish the review in ${host}` }), h('span', { className: 'grow' }), mine && [edit, del]), body);
+    const link = c.links?.html?.href;
+    return h('div', { className: 'comment' }, h('div', { className: 'chead' }, h('b', { textContent: c.user?.display_name ?? '?' }), h(link ? 'a' : 'small', { textContent: `${ago(c.created_on)}${c === root && root.resolution ? ' · resolved' : ''}`, ...(link && { title: `Open this comment in ${host}`, onclick: () => invoke('open_url', { url: link }) }) }), c.pending && h('span', { className: 'tag pending', textContent: 'Pending', title: `Only you see this until you finish the review in ${host}` }), h('span', { className: 'grow' }), mine && [edit, del]), body);
   };
   return h('div', { className: 'thread' + (root.resolution ? ' resolved' : '') }, all.map(item), slot);
 }

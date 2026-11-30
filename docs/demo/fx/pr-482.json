@@ -81,7 +81,12 @@
    },
    "deleted": false,
    "pending": false,
-   "resolution": null
+   "resolution": null,
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/482#comment-1"
+    }
+   }
   },
   {
    "id": 2,
@@ -101,6 +106,11 @@
     "from": null,
     "to": 20,
     "path": "src/giftcards/gift-card.ts"
+   },
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/482#comment-2"
+    }
    }
   },
   {
@@ -119,6 +129,11 @@
    "resolution": null,
    "parent": {
     "id": 2
+   },
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/482#comment-3"
+    }
    }
   },
   {
@@ -139,6 +154,11 @@
     "from": null,
     "to": 17,
     "path": "src/checkout/use-checkout.ts"
+   },
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/482#comment-4"
+    }
    }
   }
  ],
