@@ -14,6 +14,8 @@ Website: https://betterreview.app/
 
 The screenshots show invented data (`docs/demo`). The website is `docs/index.html`, served by GitHub Pages from the `docs` folder. To redo them, serve the repository root on port 4718 and run `docs/demo/capture.sh`.
 
+Your own open pull requests get their own list in the sidebar. Opening one shows a Feedback tab in place of guide and tour: open comment threads with the code they are about, what is new since you last looked, and on request an AI summary of what the reviewers ask for.
+
 ## Requirements
 
 You need `twg` or `gh`, depending on where your pull requests are, or both.

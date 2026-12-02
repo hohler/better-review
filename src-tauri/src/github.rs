@@ -10,7 +10,7 @@ pub fn repo(repo: &str) -> Option<&str> {
 }
 
 // ponytail: first 100 of every list, no paging. Page with cursors if a PR or inbox outgrows that.
-const INBOX: &str = "query { viewer { login } requested: search(query: \"is:pr is:open archived:false review-requested:@me\", type: ISSUE, first: 100) { nodes { ...item } } reviewed: search(query: \"is:pr is:open archived:false reviewed-by:@me -author:@me\", type: ISSUE, first: 100) { nodes { ...item } } } fragment item on PullRequest { number title updatedAt isDraft url author { login } repository { nameWithOwner } viewerLatestReview { state } }";
+const INBOX: &str = "query { viewer { login } requested: search(query: \"is:pr is:open archived:false review-requested:@me\", type: ISSUE, first: 100) { nodes { ...item } } reviewed: search(query: \"is:pr is:open archived:false reviewed-by:@me -author:@me\", type: ISSUE, first: 100) { nodes { ...item } } authored: search(query: \"is:pr is:open archived:false author:@me\", type: ISSUE, first: 100) { nodes { ...item } } } fragment item on PullRequest { number title updatedAt isDraft url author { login } repository { nameWithOwner } viewerLatestReview { state } }";
 const PR: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { id title body state updatedAt url headRefName baseRefName headRefOid author { login } reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } latestReviews(first: 100) { nodes { state author { login } } } reviews(first: 100) { nodes { databaseId url state body createdAt author { login } } } comments(first: 100) { nodes { databaseId url body createdAt author { login } } } reviewThreads(first: 100) { nodes { isResolved path line originalLine diffSide comments(first: 100) { nodes { databaseId url body createdAt state author { login } } } } } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion detailsUrl completedAt startedAt } ... on StatusContext { context state targetUrl createdAt } } } } } } } } } }";
 const MY_REVIEWS: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviews(last: 100) { nodes { databaseId state author { login } } } } } }";
 const ADD_THREAD: &str = "mutation($input: AddPullRequestReviewThreadInput!) { addPullRequestReviewThread(input: $input) { thread { id } } }";
@@ -79,7 +79,12 @@ fn shape_inbox(data: &Value) -> Value {
             }));
         }
     }
-    json!({ "workspace": HOST, "currentUser": { "uuid": data["viewer"]["login"], "displayName": data["viewer"]["login"] }, "items": items })
+    // My own pull requests: a separate list, their state comes from the pull request itself.
+    let mine: Vec<Value> = data["authored"]["nodes"].as_array().into_iter().flatten().filter(|n| !n["number"].is_null()).map(|n| json!({
+        "id": n["number"], "title": n["title"], "repo": format!("{HOST}/{}", n["repository"]["nameWithOwner"].as_str().unwrap_or("")), "updatedOn": n["updatedAt"], "draft": n["isDraft"], "link": n["url"],
+        "author": { "displayName": n["author"]["login"] },
+    })).collect();
+    json!({ "workspace": HOST, "currentUser": { "uuid": data["viewer"]["login"], "displayName": data["viewer"]["login"] }, "items": items, "mine": mine })
 }
 
 pub fn pr(repo: &str, id: u64) -> Result<String, String> {
@@ -280,6 +285,10 @@ mod tests {
         assert_eq!(items[1]["attention"]["approved"], true);
         assert_eq!(items[2]["attention"]["participantState"], "changes_requested");
         assert_eq!(out["currentUser"]["uuid"], "me");
+        assert_eq!(out["mine"].as_array().unwrap().len(), 0);
+        let own = shape_inbox(&json!({ "viewer": { "login": "me" }, "authored": { "nodes": [item(9, Value::Null)] } }));
+        assert_eq!(own["mine"][0]["repo"], "github.com/acme/shop");
+        assert_eq!(own["mine"][0]["id"], 9);
     }
 
     #[test]
@@ -331,7 +340,7 @@ mod tests {
     fn live_read() {
         let (repo, id) = (std::env::var("BR_REPO").unwrap(), std::env::var("BR_PR").unwrap().parse().unwrap());
         let inbox: Value = serde_json::from_str(&inbox().unwrap()).unwrap();
-        println!("inbox: {} items", inbox["items"].as_array().unwrap().len());
+        println!("inbox: {} items, {} of my own", inbox["items"].as_array().unwrap().len(), inbox["mine"].as_array().unwrap().len());
         let pr: Value = serde_json::from_str(&pr(&repo, id).unwrap()).unwrap();
         println!("pr: {} comments, {} builds, {} reviewers", pr["_comments"].as_array().unwrap().len(), pr["_statuses"].as_array().unwrap().len(), pr["participants"].as_array().unwrap().len());
         let diff = diff(&repo, id).unwrap();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { GENERATED, isGenerated, TEST, markdown, inline, mdTokens, symbolIndex, symbolTarget, defSnippet, mdWrap, mdPrefix, mdEnter, mdIndent, mdLink, mdBlock, tourHunks, tourInput, normalizeTour, parseDiff, normalizeGuide, guideInput } from './ui/lib.js';
+import { GENERATED, isGenerated, feedback, threadContext, digestInput, normalizeDigest, TEST, markdown, inline, mdTokens, symbolIndex, symbolTarget, defSnippet, mdWrap, mdPrefix, mdEnter, mdIndent, mdLink, mdBlock, tourHunks, tourInput, normalizeTour, parseDiff, normalizeGuide, guideInput } from './ui/lib.js';
 
 const diff = `✓ Workspace loaded.
 diff --git a/src/a.ts b/src/a.ts
@@ -213,5 +213,41 @@ assert.deepEqual(flaggedTour.stops.map((s) => [s.title, s.parts.map((p) => [p.pa
 // Whatever the LLM returns (here: nothing), every file is still in exactly one stop.
 const covered = normalizeTour(null, tf).stops.flatMap((s) => [...s.parts.map((p) => p.path), ...s.files]);
 assert.deepEqual(covered.sort(), tf.map((f) => f.path).sort());
+
+// Own pull request: which threads are open and which wait for my reply.
+{
+  const me = (u) => u === 'me';
+  const c = (id, user, at, extra = {}) => ({ id, user: { uuid: user, display_name: user }, created_on: `2026-01-0${at}T00:00:00Z`, content: { raw: `text ${id}` }, ...extra });
+  const line = { path: 'a.ts', to: 2, from: null };
+  const own = {
+    title: 'T',
+    author: { uuid: 'me' },
+    participants: [{ user: { uuid: 'ann' }, role: 'REVIEWER', state: 'approved' }, { user: { uuid: 'bob' }, role: 'REVIEWER', state: 'changes_requested' }, { user: { uuid: 'me' }, role: 'PARTICIPANT', state: null }],
+    _statuses: [{ state: 'FAILED' }, { state: 'SUCCESSFUL' }],
+    _comments: [
+      c(1, 'ann', 1, { inline: line, resolution: null }), // open, waiting
+      c(2, 'bob', 1, { inline: line, resolution: null }), // open, I answered
+      c(3, 'me', 2, { parent: { id: 2 } }),
+      c(4, 'bob', 1, { inline: line, resolution: {} }), // resolved
+      c(5, 'ann', 3), // GitHub general comment, answered by my later general comment
+      c(6, 'me', 4),
+      c(7, 'bob', 5), // GitHub general comment after mine: waiting
+      c(8, 'ann', 6, { deleted: true }),
+    ],
+  };
+  const fb = feedback(own, me);
+  assert.deepEqual(fb.threads.map((t) => [t.root.id, t.open, t.waiting, t.resolved]), [[1, true, true, false], [2, true, false, false], [4, false, false, true], [5, false, false, false], [6, false, false, false], [7, true, true, false]]);
+  assert.deepEqual([fb.open, fb.waiting, fb.reviewers, fb.approved, fb.changes, fb.failed], [3, 2, 2, 1, 1, 1]);
+  assert.equal(fb.latest, Date.parse('2026-01-05T00:00:00Z'));
+  const file = { path: 'a.ts', hunks: [{ lines: [{ t: ' ', n: 1, o: 1, text: 'one' }, { t: '-', o: 2, text: 'old' }, { t: '+', n: 2, text: 'new' }] }] };
+  assert.deepEqual(threadContext(file, line).map((l) => l.text), ['one', 'old', 'new']);
+  assert.deepEqual(threadContext(file, { path: 'a.ts', from: 2, to: null }).map((l) => l.text), ['one', 'old']);
+  assert.deepEqual(threadContext(file, { path: 'a.ts', to: 99 }), []);
+  const input = digestInput(own, fb, [file], me);
+  assert.ok(input.includes('T1 | a.ts:2 | open\n   one\n  -old\n  +new\nann: text 1') && input.includes('T4 | a.ts:2 | resolved') && input.includes('me (author): text 3') && input.includes('T5 | general'));
+  const d = normalizeDigest({ summary: 's', items: [{ kind: 'change', title: 't', detail: 'd', threads: ['T1', 'T99', 'T1'] }, { kind: 'odd', threads: ['T7'] }] }, fb);
+  assert.deepEqual(d.items.map((i) => [i.kind, i.threads]), [['change', [1]], ['nit', [7]]]);
+  assert.deepEqual(normalizeDigest(null, fb), { summary: '', items: [] });
+}
 
 console.log('ok');

@@ -1,0 +1,39 @@
+{
+ "workspace": "acme",
+ "currentUser": {
+  "displayName": "Alex Morgan",
+  "uuid": "{me}"
+ },
+ "items": [
+  {
+   "id": 488,
+   "title": "SHOP-1290: Reject expired gift cards",
+   "state": "OPEN",
+   "draft": false,
+   "repo": "acme/storefront",
+   "link": "https://bitbucket.org/acme/storefront/pull-requests/488",
+   "author": {
+    "displayName": "Alex Morgan"
+   },
+   "updatedOn": "@-1h",
+   "attention": {
+    "role": "author"
+   }
+  },
+  {
+   "id": 133,
+   "title": "DS-91: Focus ring for Button",
+   "state": "OPEN",
+   "draft": false,
+   "repo": "acme/design-system",
+   "link": "https://bitbucket.org/acme/design-system/pull-requests/133",
+   "author": {
+    "displayName": "Alex Morgan"
+   },
+   "updatedOn": "@-30h",
+   "attention": {
+    "role": "author"
+   }
+  }
+ ]
+}

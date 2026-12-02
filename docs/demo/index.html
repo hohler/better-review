@@ -16,6 +16,8 @@ if (q.get('theme')) localStorage.setItem('theme', JSON.stringify(q.get('theme'))
 localStorage.setItem('agent', '"claude"');
 // Two sources, as in a real setup: one Bitbucket workspace and GitHub.
 localStorage.setItem('workspaces', '["acme","github.com"]');
+// My own pull request was last looked at three hours ago, so the newer comments are marked as new.
+localStorage.setItem('seen:acme/storefront#488', Date.now() - 3 * 36e5);
 
 const fx = async (name) => {
   const text = await (await fetch(`fx/${name}`)).text();
@@ -29,14 +31,16 @@ window.__TAURI__ = {
       if (q.get('slow')) await sleep(+q.get('slow')); // &slow=2000 imitates a slow connection
       if (cmd === 'installed') return { claude: true, copilot: true, twg: true, gh: true };
       if (cmd === 'models') return [{ id: 'gpt-6-luna', name: 'GPT-6 Luna' }, { id: 'mai-code-2-flash', name: 'MAI Code 2 Flash' }];
-      if (cmd === 'inbox') return fx(a.workspace === 'github.com' ? 'inbox-gh.json' : 'inbox.json');
+      if (cmd === 'inbox') return fx(a.workspace === 'github.com' ? 'inbox-gh.json' : a.author ? 'inbox-mine.json' : 'inbox.json');
+      if (cmd === 'pr' && a.id === 488) return fx('pr-488.json');
+      if (cmd === 'digest') return fx('digest-488.json');
       if (cmd === 'pr' && a.id !== 482) {
         const gh = a.repo.startsWith('github.com/');
-        const i = JSON.parse(await fx(gh ? 'inbox-gh.json' : 'inbox.json')).items.find((x) => x.id === a.id);
+        const i = [...JSON.parse(await fx(gh ? 'inbox-gh.json' : 'inbox.json')).items, ...JSON.parse(await fx('inbox-mine.json')).items].find((x) => x.id === a.id);
         return JSON.stringify({ id: i.id, title: i.title, description: '', author: { display_name: i.author.displayName }, updated_on: i.updatedOn, source: { branch: { name: 'feature' }, commit: { hash: 'demo' }, repository: { full_name: i.repo } }, destination: { branch: { name: 'main' } }, participants: [{ user: { uuid: gh ? 'alexmorgan' : '{me}' }, approved: i.attention.approved, state: i.attention.participantState }], links: { html: { href: i.link } }, _comments: [] });
       }
       if (cmd === 'pr') return fx('pr-482.json');
-      if (cmd === 'diff') return a.id === 482 ? fx('diff-482.txt') : '';
+      if (cmd === 'diff') return a.id === 482 || a.id === 488 ? fx('diff-482.txt') : '';
       if (cmd === 'guide' || cmd === 'tour') return fx(`${cmd}-482.json`);
       if (cmd === 'file') return '';
       return 'ok';

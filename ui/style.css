@@ -351,3 +351,30 @@ td.code a.sym.open { color: var(--accent); text-decoration: underline; backgroun
 dialog.settings .field { display: grid; gap: 4px; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 #side h3 button.src { width: 100%; font-weight: inherit; }
 #side h3 .src[aria-expanded="false"] { color: var(--muted); }
+
+/* My own pull requests: the sidebar dot for new comments, and the Feedback tab. */
+#side .pr .dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+#side .pr small.plus { color: light-dark(#15803d, #4ade80); font-weight: 500; }
+.tag.new { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+.tag.wait { color: light-dark(#b45309, #f0a34a); border-color: currentColor; }
+.fthread { margin: 0 0 18px; scroll-margin-top: calc(var(--bar) + 12px); border-radius: 8px; }
+.fthread:last-child { margin-bottom: 0; }
+.fthread.flash { outline: 2px solid var(--accent); outline-offset: 4px; }
+.fhead { display: flex; gap: 8px; align-items: center; font-size: 13px; margin-bottom: 4px; }
+.fhead a { font-family: var(--mono); font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fhead a:hover { text-decoration: underline; }
+.fhead .grow { flex: 1; }
+.fthread > .scroll { border: 1px solid var(--line); border-radius: 8px; padding-bottom: 0; }
+.fthread .thread { margin-top: 6px; }
+details.done > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+details.done[open] > summary { margin-bottom: 12px; }
+.digest h4 { margin: 14px 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.ditem { padding: 6px 0 6px 12px; border-left: 3px solid var(--line); margin-bottom: 8px; }
+.ditem.change { border-color: light-dark(#d97706, #f0a34a); }
+.ditem.question { border-color: var(--accent); }
+.ditem p { margin: 2px 0 4px; }
+.ditem .dtitle p { font-weight: 600; margin: 0; }
+.ditem a { font-size: 12px; margin-right: 12px; color: var(--muted); }
+.ditem a:hover { color: var(--text); text-decoration: underline; }
+.digest.ask { display: flex; gap: 12px; align-items: center; }
+.digest.ask button { white-space: nowrap; }

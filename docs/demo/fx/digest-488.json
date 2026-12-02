@@ -1,0 +1,31 @@
+{
+ "summary": "Two reviewers ask for the same fix: an expired card must report `remaining: 0`, and a test must cover it. Priya also asks what happens when the gift card service fails. Jonas approved and waits for a green pipeline.",
+ "items": [
+  {
+   "kind": "change",
+   "title": "Return `remaining: 0` for an expired card",
+   "detail": "Priya asks for the change in `applyGiftCard`. Lena asks for a test of the same case.",
+   "threads": [
+    "T16",
+    "T18"
+   ]
+  },
+  {
+   "kind": "question",
+   "title": "Handle a 500 from the gift card service",
+   "detail": "Priya asks what the checkout shows when `lookupGiftCard` gets a server error.",
+   "threads": [
+    "T17"
+   ]
+  }
+ ],
+ "_meta": {
+  "agent": "claude",
+  "model": "claude-sonnet-5-5",
+  "input": 2100,
+  "output": 310,
+  "seconds": 9,
+  "cost": 0.02,
+  "at": "@ms-1h"
+ }
+}

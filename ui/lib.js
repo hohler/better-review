@@ -415,3 +415,67 @@ export function normalizeTour(raw, files) {
   if (generated.length) stops.push({ title: 'Generated files', explanation: 'Machine generated. A glance is usually enough.', check: '', parts: [], files: generated });
   return { briefing: raw?.briefing ?? '', stops, questions: raw?.questions ?? [] };
 }
+
+// My own pull request: the comment threads with what they still ask of me, and where the review stands.
+// open: unresolved, or (where the host cannot resolve it) not answered by me. waiting: the last word is not mine.
+export function feedback(pr, isMe) {
+  const comments = (pr._comments ?? []).filter((c) => !c.deleted);
+  const roots = comments.filter((c) => !c.parent);
+  const when = (c) => Date.parse(c.created_on) || 0;
+  const myGeneral = Math.max(0, ...roots.filter((c) => !c.inline && isMe(c.user?.uuid)).map(when));
+  const threads = roots.map((root) => {
+    const ids = new Set([root.id]);
+    const all = [root];
+    for (const c of comments) if (c.parent && ids.has(c.parent.id)) ids.add(c.id), all.push(c); // chronological order
+    const last = all.at(-1);
+    const resolvable = !!root.inline || root.resolution !== undefined;
+    const resolved = !!root.resolution;
+    // GitHub's general comments have no replies: a later general comment of mine counts as the answer.
+    const answered = isMe(last.user?.uuid) || (!resolvable && myGeneral > when(last));
+    const waiting = !resolved && !answered;
+    return { root, all, resolved, waiting, open: !resolved && (resolvable || waiting) };
+  });
+  const people = (pr.participants ?? []).filter((p) => (p.role === 'REVIEWER' || p.state) && p.user?.uuid !== pr.author?.uuid);
+  const builds = pr._statuses ?? [];
+  return {
+    threads,
+    open: threads.filter((t) => t.open).length,
+    waiting: threads.filter((t) => t.waiting).length,
+    latest: Math.max(0, ...comments.filter((c) => !isMe(c.user?.uuid)).map(when)), // newest comment by someone else, in ms
+    reviewers: people.length,
+    approved: people.filter((p) => p.state === 'approved').length,
+    changes: people.filter((p) => p.state === 'changes_requested').length,
+    failed: builds.filter((b) => b.state === 'FAILED' || b.state === 'STOPPED').length,
+    running: builds.filter((b) => b.state === 'INPROGRESS').length,
+  };
+}
+
+// The diff lines a line comment is about: the commented line and up to `before` lines above it. Empty when the code moved on.
+export function threadContext(file, inline, before = 3) {
+  for (const hunk of file?.hunks ?? []) {
+    const at = hunk.lines.findIndex((l) => (inline.to != null ? l.t !== '-' && l.n === inline.to : l.t !== '+' && l.o === inline.from));
+    if (at >= 0) return hunk.lines.slice(Math.max(0, at - before), at + 1);
+  }
+  return [];
+}
+
+export function digestInput(pr, fb, files, isMe, max = 100000) {
+  const byPath = Object.fromEntries(files.map((f) => [f.path, f]));
+  let out = `Title: ${pr.title}\n\nThreads:\n`;
+  for (const t of fb.threads) {
+    const at = t.root.inline;
+    const code = at ? threadContext(byPath[at.path], at, 2).map((l) => `  ${l.t}${l.text}`).join('\n') : '';
+    const head = `\nT${t.root.id} | ${at ? `${at.path}:${at.to ?? at.from ?? '?'}` : 'general'} | ${t.resolved ? 'resolved' : 'open'}\n${code ? `${code}\n` : ''}`;
+    const chunk = head + t.all.map((c) => `${c.user?.display_name ?? '?'}${isMe(c.user?.uuid) ? ' (author)' : ''}: ${c.content?.raw ?? ''}`).join('\n') + '\n';
+    if (out.length + chunk.length > max) break;
+    out += chunk;
+  }
+  return out;
+}
+
+// Whatever the LLM returned: known kinds only, invented thread ids dropped.
+export function normalizeDigest(raw, fb) {
+  const known = new Map(fb.threads.map((t) => [`T${t.root.id}`, t.root.id]));
+  const items = (raw?.items ?? []).map((i) => ({ kind: ['change', 'question', 'nit'].includes(i.kind) ? i.kind : 'nit', title: i.title ?? '', detail: i.detail ?? '', threads: [...new Set(i.threads ?? [])].filter((id) => known.has(id)).map((id) => known.get(id)) }));
+  return { summary: raw?.summary ?? '', items };
+}

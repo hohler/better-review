@@ -1,0 +1,279 @@
+{
+ "id": 488,
+ "title": "SHOP-1290: Reject expired gift cards",
+ "state": "OPEN",
+ "description": "Expired and empty gift cards are rejected on the server, with a typed reason for the checkout.",
+ "author": {
+  "display_name": "Alex Morgan",
+  "uuid": "{me}"
+ },
+ "updated_on": "@-1h",
+ "source": {
+  "branch": {
+   "name": "feature/SHOP-1290-expired-cards"
+  },
+  "commit": {
+   "hash": "a91f03c7e5d2"
+  },
+  "repository": {
+   "full_name": "acme/storefront"
+  }
+ },
+ "destination": {
+  "branch": {
+   "name": "main"
+  }
+ },
+ "links": {
+  "html": {
+   "href": "https://bitbucket.org/acme/storefront/pull-requests/488"
+  }
+ },
+ "participants": [
+  {
+   "user": {
+    "display_name": "Alex Morgan",
+    "uuid": "{me}"
+   },
+   "role": "PARTICIPANT",
+   "approved": false,
+   "state": null
+  },
+  {
+   "user": {
+    "display_name": "Jonas Weber",
+    "uuid": "{jonas}"
+   },
+   "role": "REVIEWER",
+   "approved": true,
+   "state": "approved"
+  },
+  {
+   "user": {
+    "display_name": "Priya Nair",
+    "uuid": "{priya}"
+   },
+   "role": "REVIEWER",
+   "approved": false,
+   "state": "changes_requested"
+  },
+  {
+   "user": {
+    "display_name": "Lena Frei",
+    "uuid": "{lena}"
+   },
+   "role": "REVIEWER",
+   "approved": false,
+   "state": null
+  }
+ ],
+ "_statuses": [
+  {
+   "state": "FAILED",
+   "name": "Pipeline - pullrequests: **",
+   "url": "https://bitbucket.org/acme/storefront/pipelines/results/1852",
+   "updated_on": "@-1h"
+  },
+  {
+   "state": "SUCCESSFUL",
+   "name": "Preview deployment",
+   "url": "https://bitbucket.org/acme/storefront/deployments",
+   "updated_on": "@-3h"
+  }
+ ],
+ "_comments": [
+  {
+   "id": 11,
+   "created_on": "@-26h",
+   "updated_on": "@-26h",
+   "content": {
+    "raw": "Clear and small, thanks. I approve once the pipeline is green."
+   },
+   "user": {
+    "display_name": "Jonas Weber",
+    "uuid": "{jonas}"
+   },
+   "deleted": false,
+   "pending": false,
+   "resolution": null,
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/488#comment-11"
+    }
+   }
+  },
+  {
+   "id": 12,
+   "created_on": "@-25h",
+   "updated_on": "@-25h",
+   "content": {
+    "raw": "`normalized` could be `normalizedCode`, so it reads well next to `code`."
+   },
+   "user": {
+    "display_name": "Lena Frei",
+    "uuid": "{lena}"
+   },
+   "deleted": false,
+   "pending": false,
+   "resolution": {
+    "type": "comment_resolution"
+   },
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/488#comment-12"
+    }
+   },
+   "inline": {
+    "from": null,
+    "to": 14,
+    "path": "src/giftcards/gift-card.service.ts"
+   }
+  },
+  {
+   "id": 13,
+   "created_on": "@-24h",
+   "updated_on": "@-24h",
+   "content": {
+    "raw": "Renamed."
+   },
+   "user": {
+    "display_name": "Alex Morgan",
+    "uuid": "{me}"
+   },
+   "deleted": false,
+   "pending": false,
+   "resolution": null,
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/488#comment-13"
+    }
+   },
+   "parent": {
+    "id": 12
+   }
+  },
+  {
+   "id": 14,
+   "created_on": "@-20h",
+   "updated_on": "@-20h",
+   "content": {
+    "raw": "Should this be rounded? `shippingCost` can return fractions of a cent for express."
+   },
+   "user": {
+    "display_name": "Jonas Weber",
+    "uuid": "{jonas}"
+   },
+   "deleted": false,
+   "pending": false,
+   "resolution": null,
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/488#comment-14"
+    }
+   },
+   "inline": {
+    "from": null,
+    "to": 17,
+    "path": "src/checkout/use-checkout.ts"
+   }
+  },
+  {
+   "id": 15,
+   "created_on": "@-19h",
+   "updated_on": "@-19h",
+   "content": {
+    "raw": "`shippingCost` rounds to whole cents since SHOP-1201, so the total is always an integer."
+   },
+   "user": {
+    "display_name": "Alex Morgan",
+    "uuid": "{me}"
+   },
+   "deleted": false,
+   "pending": false,
+   "resolution": null,
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/488#comment-15"
+    }
+   },
+   "parent": {
+    "id": 14
+   }
+  },
+  {
+   "id": 16,
+   "created_on": "@-1h",
+   "updated_on": "@-1h",
+   "content": {
+    "raw": "An expired card returns `applied: 0` but still its full balance as `remaining`. The summary then shows a balance the customer cannot use. Please return `remaining: 0` here."
+   },
+   "user": {
+    "display_name": "Priya Nair",
+    "uuid": "{priya}"
+   },
+   "deleted": false,
+   "pending": false,
+   "resolution": null,
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/488#comment-16"
+    }
+   },
+   "inline": {
+    "from": null,
+    "to": 20,
+    "path": "src/giftcards/gift-card.ts"
+   }
+  },
+  {
+   "id": 17,
+   "created_on": "@-1h",
+   "updated_on": "@-1h",
+   "content": {
+    "raw": "What happens on a 500 from the gift card service? `response.json()` would throw an untyped error and the checkout shows nothing."
+   },
+   "user": {
+    "display_name": "Priya Nair",
+    "uuid": "{priya}"
+   },
+   "deleted": false,
+   "pending": false,
+   "resolution": null,
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/488#comment-17"
+    }
+   },
+   "inline": {
+    "from": null,
+    "to": 18,
+    "path": "src/giftcards/gift-card.service.ts"
+   }
+  },
+  {
+   "id": 18,
+   "created_on": "@-1h",
+   "updated_on": "@-1h",
+   "content": {
+    "raw": "Same as Priya's point above: the expired case needs a test for `remaining`."
+   },
+   "user": {
+    "display_name": "Lena Frei",
+    "uuid": "{lena}"
+   },
+   "deleted": false,
+   "pending": false,
+   "resolution": null,
+   "links": {
+    "html": {
+     "href": "https://bitbucket.org/acme/storefront/pull-requests/488#comment-18"
+    }
+   },
+   "inline": {
+    "from": null,
+    "to": 16,
+    "path": "src/giftcards/gift-card.spec.ts"
+   }
+  }
+ ]
+}

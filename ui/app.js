@@ -1,4 +1,4 @@
-import { isGenerated, TEST, markdown, symbolIndex, symbolTarget, defSnippet, mdTokens, mdWrap, mdPrefix, mdEnter, mdIndent, mdLink, mdBlock, tourHunks, tourInput, normalizeTour, parseDiff, normalizeGuide, guideInput } from './lib.js';
+import { isGenerated, feedback, threadContext, digestInput, normalizeDigest, TEST, markdown, symbolIndex, symbolTarget, defSnippet, mdTokens, mdWrap, mdPrefix, mdEnter, mdIndent, mdLink, mdBlock, tourHunks, tourInput, normalizeTour, parseDiff, normalizeGuide, guideInput } from './lib.js';
 
 const { invoke } = window.__TAURI__.core;
 const side = document.getElementById('side');
@@ -99,7 +99,15 @@ applyTheme();
 // Preloading costs one AI request per open PR, so it is opt-in.
 const preloadOn = () => load('preload', false);
 // Optional: leave Dependabot's pull requests out of the sidebar.
-const shown = (ws) => (inboxes[ws]?.items ?? []).filter((i) => !load('hideDependabot', false) || !/dependabot/i.test(i.author?.displayName ?? ''));
+const mineOf = (ws) => inboxes[ws]?.mine ?? [];
+// To review: never my own pull requests, they have their own list.
+const shown = (ws) => (inboxes[ws]?.items ?? []).filter((i) => !mineOf(ws).some((m) => m.repo === i.repo && m.id === i.id) && (!load('hideDependabot', false) || !/dependabot/i.test(i.author?.displayName ?? '')));
+// When I last looked at the feedback on my own pull request, in ms. Comments after that are new.
+const seenKey = (repo, id) => `seen:${repo}#${id}`;
+let visit = { k: null, since: Infinity }; // the pull request on screen and what was seen before it was opened
+const digests = new Map(); // digest key -> Promise<digest>
+const digestDone = new Map(); // digest key -> digest
+const digestErr = new Map(); // digest key -> error text
 const errors = {};
 let current = null;
 const prs = new Map(); // key -> Promise<{pr, files}>
@@ -125,6 +133,12 @@ function syncState(repo, id, pr) {
   const mine = pr.participants?.find((p) => isMe(p.user?.uuid));
   const item = Object.values(inboxes).flatMap((i) => i.items ?? []).find((i) => i.repo === repo && i.id === id);
   const next = { approved: !!mine?.approved, participantState: mine?.state ?? null };
+  // My own pull request: the sidebar row shows where the review stands.
+  const own = Object.values(inboxes).flatMap((i) => i.mine ?? []).find((i) => i.repo === repo && i.id === id);
+  if (own) {
+    const { threads, ...fb } = feedback(pr, isMe);
+    if (JSON.stringify(own.fb) !== JSON.stringify(fb)) (own.fb = fb), save('inboxes', inboxes), renderSide();
+  }
   if (!item || (!!item.attention?.approved === next.approved && (item.attention?.participantState ?? null) === next.participantState)) return;
   item.attention = { ...item.attention, ...next };
   save('inboxes', inboxes);
@@ -201,7 +215,16 @@ async function refreshInbox() {
   await Promise.all(
     workspaces.map(async (ws) => {
       try {
-        const fresh = JSON.parse(await invoke('inbox', { workspace: ws }));
+        // Bitbucket lists my own pull requests in a second call, GitHub's answer holds both lists. A failure keeps the old list.
+        const [answer, authored] = await Promise.all([invoke('inbox', { workspace: ws }), ws === GH ? null : invoke('inbox', { workspace: ws, author: true }).catch(() => null)]);
+        const fresh = JSON.parse(answer);
+        if (ws !== GH) fresh.mine = authored ? JSON.parse(authored).items : mineOf(ws);
+        const was = new Map(mineOf(ws).map((i) => [key(i.repo, i.id), i.fb]));
+        for (const i of fresh.mine ?? []) {
+          i.fb = was.get(key(i.repo, i.id));
+          // First sight of a pull request: everything on it so far counts as seen.
+          if (load(seenKey(i.repo, i.id), null) == null) save(seenKey(i.repo, i.id), Date.now());
+        }
         // twg's inbox reports every PR as not approved, so keep the last known state until the PR itself is reloaded.
         const old = new Map((inboxes[ws]?.items ?? []).map((i) => [key(i.repo, i.id), i.attention]));
         if (ws !== GH) for (const i of fresh.items) if (old.has(key(i.repo, i.id))) i.attention = old.get(key(i.repo, i.id));
@@ -215,7 +238,7 @@ async function refreshInbox() {
     }),
   );
   // Reload every PR for its real approval state, four at a time, before the slower guides. GitHub's inbox already has it.
-  const all = workspaces.filter((ws) => ws !== GH).flatMap((ws) => inboxes[ws]?.items ?? []);
+  const all = [...workspaces.filter((ws) => ws !== GH).flatMap((ws) => inboxes[ws]?.items ?? []), ...workspaces.flatMap(mineOf)];
   for (let i = 0; i < all.length; i += 4) await Promise.all(all.slice(i, i + 4).map((p) => (key(p.repo, p.id) === current ? null : (prs.delete(key(p.repo, p.id)), loadPr(p.repo, p.id).catch(() => {})))));
 }
 
@@ -224,6 +247,21 @@ function addSource(ws) {
   save('workspaces', workspaces);
   renderSide();
   refresh();
+}
+
+// A row for my own pull request: where the review stands, and a dot when someone wrote since I last looked.
+function ownRow(i) {
+  const f = i.fb;
+  const fresh = f && f.latest > load(seenKey(i.repo, i.id), Infinity);
+  const bits = !f ? [] : [f.open > 0 && `${f.open} open`, f.changes > 0 && 'changes requested', f.reviewers > 0 && `${f.approved}/${f.reviewers} approved`, f.failed > 0 && 'build failed'].filter(Boolean);
+  const ready = f && !f.open && !f.changes && !f.failed && f.approved > 0;
+  return h(
+    'a',
+    { className: 'pr' + (current === key(i.repo, i.id) ? ' active' : ''), onclick: () => select(i.repo, i.id) },
+    h('span', {}, fresh && h('i', { className: 'dot', title: 'New comments since you last looked' }), i.title),
+    bits.length > 0 && h('small', { className: ready ? 'plus' : f.changes || f.failed ? 'warn' : '', textContent: ready ? '✓ Approved, nothing open' : bits.join(' · ') }),
+    h('small', { textContent: `#${i.id} · ${ago(i.updatedOn)}` }),
+  );
 }
 
 function renderSide() {
@@ -264,6 +302,7 @@ function renderSide() {
         h('h2', {}, h('button', { className: 'src', ariaExpanded: String(!closed), title: closed ? 'Show' : 'Hide', onclick: fold }, h('i', { className: `host ${gh ? 'gh' : 'bb'}`, textContent: gh ? 'GitHub' : 'Bitbucket' }), h('span', { className: 'name', textContent: gh ? (inboxes[ws]?.currentUser?.uuid ?? '') : ws }), closed && h('span', { className: 'n', textContent: items.filter((i) => !i.attention?.approved).length }), h('span', { className: 'chev', textContent: '›' })), h('button', { textContent: '×', title: gh ? 'Remove GitHub' : 'Remove workspace', onclick: remove })),
         errors[ws] && h('p', { className: 'error', textContent: errors[ws] }),
         !closed && [
+          ['My pull requests', [...mineOf(ws)]],
           ['To review', items.filter((i) => !i.attention?.approved)],
           ['Approved', items.filter((i) => i.attention?.approved), approvedOpen, foldApproved],
         ].map(([label, list, open = true, toggle]) => [
@@ -272,6 +311,7 @@ function renderSide() {
           open && Object.entries(Object.groupBy(list.sort((a, b) => b.updatedOn.localeCompare(a.updatedOn)), (i) => i.repo)).map(([repo, prsOfRepo]) => [
             h('h4', { textContent: gh ? shortRepo(repo) : repo.split('/')[1] }),
             prsOfRepo.map((i) =>
+              label === 'My pull requests' ? ownRow(i) :
               h(
                 'a',
                 { className: 'pr' + (current === key(i.repo, i.id) ? ' active' : ''), onclick: () => select(i.repo, i.id) },
@@ -282,7 +322,7 @@ function renderSide() {
             ),
           ]),
         ]),
-        !closed && !items.length && !errors[ws] && h('p', { className: 'muted', textContent: inboxes[ws] ? 'No open reviews' : 'Loading…' }),
+        !closed && !items.length && !mineOf(ws).length && !errors[ws] && h('p', { className: 'muted', textContent: inboxes[ws] ? 'No open reviews' : 'Loading…' }),
       );
     }),
     h(
@@ -304,6 +344,7 @@ function renderSide() {
 async function select(repo, id, keepScroll) {
   const k = (current = key(repo, id));
   const y = main.scrollTop;
+  if (!keepScroll) visit = { k, since: load(seenKey(repo, id), Infinity) };
   renderSide();
   if (!keepScroll) {
     // A newly opened PR starts on Overview, which needs no AI. Guide and Tour are written when their tab is opened.
@@ -315,6 +356,7 @@ async function select(repo, id, keepScroll) {
     if (current !== k) return;
     draw(repo, id, data);
     if (keepScroll) main.scrollTop = y;
+    renderSide(); // opening my own pull request clears its "new comments" dot
   } catch (e) {
     if (current === k) set(main, h('p', { className: 'error', textContent: String(e) }));
   }
@@ -436,7 +478,8 @@ function commentForm(send, onCancel, { value = '', label = 'Comment', lang = '',
   return form;
 }
 
-function threadEl(root, comments, post, lang) {
+// since: comments by others after this time (ms) are tagged as new.
+function threadEl(root, comments, post, lang, since = Infinity) {
   const ids = new Set([root.id]);
   const all = [root];
   for (const c of comments) if (c.parent && ids.has(c.parent.id)) ids.add(c.id), all.push(c); // comments arrive in chronological order
@@ -472,7 +515,7 @@ function threadEl(root, comments, post, lang) {
     };
     const mine = isMe(c.user?.uuid) && !c.readonly;
     const link = c.links?.html?.href;
-    return h('div', { className: 'comment' }, h('div', { className: 'chead' }, h('b', { textContent: c.user?.display_name ?? '?' }), h(link ? 'a' : 'small', { textContent: `${ago(c.created_on)}${c === root && root.resolution ? ' · resolved' : ''}`, ...(link && { title: `Open this comment in ${host}`, onclick: () => invoke('open_url', { url: link }) }) }), c.pending && h('span', { className: 'tag pending', textContent: 'Pending', title: `Only you see this until you finish the review in ${host}` }), h('span', { className: 'grow' }), mine && [edit, del]), body);
+    return h('div', { className: 'comment' }, h('div', { className: 'chead' }, h('b', { textContent: c.user?.display_name ?? '?' }), h(link ? 'a' : 'small', { textContent: `${ago(c.created_on)}${c === root && root.resolution ? ' · resolved' : ''}`, ...(link && { title: `Open this comment in ${host}`, onclick: () => invoke('open_url', { url: link }) }) }), !isMe(c.user?.uuid) && Date.parse(c.created_on) > since && h('span', { className: 'tag new', textContent: 'New' }), c.pending && h('span', { className: 'tag pending', textContent: 'Pending', title: `Only you see this until you finish the review in ${host}` }), h('span', { className: 'grow' }), mine && [edit, del]), body);
   };
   return h('div', { className: 'thread' + (root.resolution ? ' resolved' : '') }, all.map(item), slot);
 }
@@ -488,7 +531,7 @@ function infoEl(pr, files, reviewed, mine, openFile) {
   };
   const yours = !mine ? null : mine.state === 'approved' ? ['You approved', 'plus'] : mine.state === 'changes_requested' ? ['You requested changes', 'warn'] : ['Waiting for your review', ''];
   const sum = (k) => files.reduce((n, f) => n + f[k], 0);
-  const done = files.filter((f) => reviewed.has(f.path)).length;
+  const done = files.filter((f) => reviewed?.has(f.path)).length;
   const part = (label, ...kids) => h('section', {}, h('h4', { textContent: label }), kids);
   // Builds come with the PR, one per pipeline or check. Problems first, each linked to its page.
   const BUILD = { FAILED: ['✕', 'Failed', 'minus', 0], STOPPED: ['✕', 'Stopped', 'minus', 0], INPROGRESS: ['◌', 'Running', 'warn', 1], SUCCESSFUL: ['✓', 'Passed', 'plus', 2] };
@@ -508,13 +551,13 @@ function infoEl(pr, files, reviewed, mine, openFile) {
     people.length > 0 && part('Reviewers', people.map(person)),
     part('Builds', builds.length ? builds.map(build) : h('div', { className: 'who muted', textContent: 'No builds for this pull request' })),
     part('Changes', h('div', { className: 'who' }, h('span', { textContent: `${files.length} file${files.length === 1 ? '' : 's'}` }), h('span', { className: 'stats' }, h('span', { className: 'plus', textContent: `+${sum('added')}` }), ' ', h('span', { className: 'minus', textContent: `−${sum('removed')}` })))),
-    part('Reviewed by you', h('div', { className: 'who' }, h('span', { textContent: `${done} of ${files.length} files` })), h('div', { className: 'meter' }, h('i', { style: `width:${files.length ? (done / files.length) * 100 : 0}%` }))),
+    reviewed && part('Reviewed by you', h('div', { className: 'who' }, h('span', { textContent: `${done} of ${files.length} files` })), h('div', { className: 'meter' }, h('i', { style: `width:${files.length ? (done / files.length) * 100 : 0}%` }))),
     part('Updated', h('div', { className: 'who' }, h('span', { textContent: ago(pr.updated_on) }))),
     part(
       'Files',
       files.map((f) => {
         const name = f.path.split('/').pop();
-        return h('a', { className: 'frow' + (reviewed.has(f.path) ? ' done' : ''), title: f.path, onclick: () => openFile(f.path) }, icon(name), h('span', { className: f.status === 'added' ? 'plus' : '', textContent: name }), h('span', { className: 'dir', textContent: f.path.slice(0, -name.length) }), h('span', { className: 'stats' }, stats(f)));
+        return h('a', { className: 'frow' + (reviewed?.has(f.path) ? ' done' : ''), title: f.path, onclick: () => openFile(f.path) }, icon(name), h('span', { className: f.status === 'added' ? 'plus' : '', textContent: name }), h('span', { className: 'dir', textContent: f.path.slice(0, -name.length) }), h('span', { className: 'stats' }, stats(f)));
       }),
     ),
   );
@@ -779,6 +822,8 @@ function draw(repo, id, data, guide) {
   const pendingCount = comments.filter((c) => c.pending).length;
   const mine = pr.participants?.find((p) => isMe(p.user?.uuid));
   const changes = mine?.state === 'changes_requested';
+  const own = isMe(pr.author?.uuid);
+  const fb = own && feedback(pr, isMe);
   const redraw = () => {
     const y = main.scrollTop;
     draw(repo, id, data, guide);
@@ -979,7 +1024,98 @@ function draw(repo, id, data, guide) {
   };
   // Issue keys like TVP-27172 in the title link to the Jira site named after the Bitbucket workspace.
   const title = gh ? pr.title : pr.title.split(/\b([A-Z][A-Z0-9]+-\d+)\b/).map((part, n) => (n % 2 ? h('a', { textContent: part, title: 'Open in Jira', onclick: () => invoke('open_url', { url: `https://${repo.split('/')[0]}.atlassian.net/browse/${part}` }) }) : part));
-  const views = {
+  const openFile = (path) => {
+    tab = 'diff';
+    draw(repo, id, data, guide);
+    const el = document.getElementById(`f-${path}`);
+    el?.show();
+    el?.scrollIntoView({ block: 'start' });
+  };
+  // My own pull request: what the reviewers wrote, open threads first. Guide and tour explain code I wrote myself.
+  const feedbackView = () => {
+    const since = visit.k === key(repo, id) ? visit.since : Infinity;
+    save(seenKey(repo, id), Date.now());
+    const thread = (t) => {
+      const at = t.root.inline;
+      const lines = at ? threadContext(byPath[at.path], at) : [];
+      const name = at?.path.split('/').pop();
+      const lang = name?.split('.').pop();
+      const jump = () => (at.to != null ? ((tab = 'diff'), draw(repo, id, data, guide), goToLine({ path: at.path, line: at.to })) : openFile(at.path));
+      return h(
+        'div',
+        { className: 'fthread', id: `t-${t.root.id}` },
+        (at || t.waiting) && h('div', { className: 'fhead' }, at && [icon(name), h('a', { textContent: `${at.path}${at.to ?? at.from ? `:${at.to ?? at.from}` : ''}`, title: 'Open in Diff', onclick: jump }), !lines.length && h('small', { textContent: 'the code changed since' })], h('span', { className: 'grow' }), t.waiting && h('span', { className: 'tag wait', textContent: 'Waiting for you', title: 'The last comment in this thread is not yours' })),
+        lines.length > 0 && h('div', { className: 'scroll' }, h('table', { className: 'diff' }, h('tbody', {}, lines.map((l) => h('tr', { className: l.t === '+' ? 'add' : l.t === '-' ? 'del' : '' }, h('td', { className: 'no plain', textContent: l.n ?? '−' }), highlight(h('td', { className: 'code' }), l.text, lang)))))),
+        threadEl(t.root, comments, post, lang, since),
+      );
+    };
+    const byPlace = (a, b) => (a.root.inline?.path ?? '').localeCompare(b.root.inline?.path ?? '') || (a.root.inline?.to ?? 0) - (b.root.inline?.to ?? 0);
+    const open = fb.threads.filter((t) => t.open).sort((a, b) => b.waiting - a.waiting || byPlace(a, b));
+    const rest = fb.threads.filter((t) => !t.open).sort(byPlace);
+    // The digest is keyed by the state of the discussion: a new comment asks for a new one.
+    const dkey = `${aiKey}-${comments.length}-${fb.latest}`;
+    const digest = digestDone.get(dkey);
+    const show = (tid) => {
+      const el = document.getElementById(`t-${tid}`);
+      if (!el) return;
+      el.closest('details')?.setAttribute('open', '');
+      el.scrollIntoView({ block: 'center' });
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 3200);
+    };
+    const ask = () => {
+      save(`digest:${key(repo, id)}`, dkey);
+      if (!digests.has(dkey)) {
+        const p = invoke('digest', { key: dkey, input: digestInput(pr, fb, files, isMe), agent, model: modelFor('guide') }).then((raw) => {
+          const answer = JSON.parse(raw);
+          digestDone.set(dkey, { ...normalizeDigest(answer, fb), meta: answer._meta });
+        });
+        p.catch(() => digests.delete(dkey));
+        digests.set(dkey, p);
+      }
+      const k = key(repo, id);
+      const again = () => current === k && tab === 'feedback' && redraw();
+      digests.get(dkey).then(again, (e) => (digestErr.set(dkey, String(e)), again()));
+    };
+    const KINDS = [['change', 'Changes asked for'], ['question', 'Questions'], ['nit', 'Small things']];
+    const others = comments.some((c) => !isMe(c.user?.uuid));
+    const dbox = !others
+      ? null
+      : digestErr.has(dkey)
+        ? h('div', { className: 'box digest' }, h('p', { className: 'error', textContent: `Summary failed: ${digestErr.get(dkey)}` }), h('button', { textContent: 'Try again', onclick: () => (digestErr.delete(dkey), ask(), redraw()) }))
+        : digest
+          ? h(
+            'div',
+            { className: 'box digest' },
+            h('h3', { textContent: 'What the reviewers ask for' }),
+            rich(digest.summary, 'text'),
+            KINDS.map(([kind, label]) => {
+              const items = digest.items.filter((i) => i.kind === kind);
+              return items.length > 0 && [h('h4', { textContent: `${label} (${items.length})` }), items.map((i) => h('div', { className: `ditem ${kind}` }, rich(i.title, 'dtitle'), rich(i.detail), i.threads.map((tid, n) => h('a', { textContent: i.threads.length > 1 ? `Thread ${n + 1}` : 'Show thread', onclick: () => show(tid) }))))];
+            }),
+            !digest.items.length && h('p', { className: 'muted', textContent: 'Nothing is waiting for you.' }),
+            aiFooter(digest.meta),
+          )
+          : digests.has(dkey) || load(`digest:${key(repo, id)}`, null) === dkey
+            ? h('div', { className: 'box digest' }, spinner('Reading the feedback', `digest:${dkey}`))
+            : h('div', { className: 'box digest ask' }, h('button', { className: 'primary', textContent: 'Summarise the feedback', onclick: () => (ask(), redraw()) }), h('small', { className: 'muted', textContent: load(`digest:${key(repo, id)}`, null) ? 'There are new comments since the last summary. One AI request.' : 'Sorts the comments into changes, questions and small things. One AI request.' }));
+    // A summary asked for earlier for exactly this state comes from the cache at no cost.
+    if (dbox && !digest && !digests.has(dkey) && !digestErr.has(dkey) && load(`digest:${key(repo, id)}`, null) === dkey) ask();
+    return h(
+      'div',
+      { className: 'over' },
+      h(
+        'div',
+        {},
+        dbox,
+        h('div', { className: 'box' }, h('h3', { textContent: `Open threads (${open.length})` }), open.length ? open.map(thread) : h('p', { className: 'muted', textContent: comments.length ? 'Nothing open. Every thread is resolved or answered.' : 'No comments yet.' })),
+        h('div', { className: 'box' }, h('h3', { textContent: 'Write a general comment' }), commentForm((text, pending) => post({ text, pending }), null, { later: !post.linesOnly })),
+        rest.length > 0 && h('details', { className: 'box done' }, h('summary', { textContent: `Resolved and answered (${rest.length})` }), rest.map(thread)),
+      ),
+      infoEl(pr, files, null, null, openFile),
+    );
+  };
+  const views = own ? { feedback: feedbackView, diff: () => h('div', { className: 'cards' }, files.map((f) => card(f.path))) } : {
     overview: () =>
       h(
         'div',
@@ -991,13 +1127,7 @@ function draw(repo, id, data, guide) {
           pr.description && h('div', { className: 'box' }, h('h3', { textContent: 'Description' }), rich(pr.description)),
           h('div', { className: 'box' }, h('h3', { textContent: `Discussion (${general.length})` }), general.map((c) => threadEl(c, comments, post)), commentForm((text, pending) => post({ text, pending }), null, { later: !post.linesOnly })),
         ),
-        infoEl(pr, files, reviewed, mine, (path) => {
-          tab = 'diff';
-          draw(repo, id, data, guide);
-          const el = document.getElementById(`f-${path}`);
-          el?.show();
-          el?.scrollIntoView({ block: 'start' });
-        }),
+        infoEl(pr, files, reviewed, mine, openFile),
       ),
     // The guide is requested here, on first open of the tab, so opening a PR alone never spends an AI request.
     guide: () => {
@@ -1015,6 +1145,7 @@ function draw(repo, id, data, guide) {
     diff: () => h('div', { className: 'cards' }, files.map((f) => card(f.path))),
   };
 
+  if (!views[tab]) tab = Object.keys(views)[0];
   set(
     main,
     h(
@@ -1026,8 +1157,8 @@ function draw(repo, id, data, guide) {
         { className: 'acts' },
         pendingCount > 0 && h('button', { className: 'on warn', textContent: `${pendingCount} pending · finish in ${host}`, title: gh ? 'Pending comments are published when you approve or request changes here, or finish the review on GitHub' : 'Pending comments are published when you finish the review in Bitbucket', onclick: () => invoke('open_url', { url: pr.links.html.href }) }),
         h('button', { textContent: `Open in ${host}`, onclick: () => invoke('open_url', { url: pr.links.html.href }) }),
-        h('button', { className: changes ? 'ask on' : 'ask', textContent: changes ? '● Changes requested' : 'Request changes', onclick: act(changes ? 'remove-request-changes' : 'request-changes') }),
-        h('button', { className: mine?.approved ? 'on' : 'primary', textContent: mine?.approved ? '✓ Approved' : 'Approve', onclick: act(mine?.approved ? 'unapprove' : 'approve') }),
+        !own && h('button', { className: changes ? 'ask on' : 'ask', textContent: changes ? '● Changes requested' : 'Request changes', onclick: act(changes ? 'remove-request-changes' : 'request-changes') }),
+        !own && h('button', { className: mine?.approved ? 'on' : 'primary', textContent: mine?.approved ? '✓ Approved' : 'Approve', onclick: act(mine?.approved ? 'unapprove' : 'approve') }),
       ),
     ),
     h('h1', {}, title),
