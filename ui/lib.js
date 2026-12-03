@@ -418,7 +418,7 @@ export function normalizeTour(raw, files) {
 
 // My own pull request: the comment threads with what they still ask of me, and where the review stands.
 // open: unresolved, or (where the host cannot resolve it) not answered by me. waiting: the last word is not mine.
-export function feedback(pr, isMe) {
+export function feedback(pr, isMe, gh = false) {
   const comments = (pr._comments ?? []).filter((c) => !c.deleted);
   const roots = comments.filter((c) => !c.parent);
   const when = (c) => Date.parse(c.created_on) || 0;
@@ -428,7 +428,8 @@ export function feedback(pr, isMe) {
     const all = [root];
     for (const c of comments) if (c.parent && ids.has(c.parent.id)) ids.add(c.id), all.push(c); // chronological order
     const last = all.at(-1);
-    const resolvable = !!root.inline || root.resolution !== undefined;
+    // Bitbucket resolves any thread (its API often leaves the field out on general comments), GitHub only threads on a line.
+    const resolvable = !gh || !!root.thread;
     const resolved = !!root.resolution;
     // GitHub's general comments have no replies: a later general comment of mine counts as the answer.
     const answered = isMe(last.user?.uuid) || (!resolvable && myGeneral > when(last));

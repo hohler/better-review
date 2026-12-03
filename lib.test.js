@@ -219,23 +219,26 @@ assert.deepEqual(covered.sort(), tf.map((f) => f.path).sort());
   const me = (u) => u === 'me';
   const c = (id, user, at, extra = {}) => ({ id, user: { uuid: user, display_name: user }, created_on: `2026-01-0${at}T00:00:00Z`, content: { raw: `text ${id}` }, ...extra });
   const line = { path: 'a.ts', to: 2, from: null };
+  const th = { inline: line, thread: 'PRRT_x' }; // a GitHub thread on a line
   const own = {
     title: 'T',
     author: { uuid: 'me' },
     participants: [{ user: { uuid: 'ann' }, role: 'REVIEWER', state: 'approved' }, { user: { uuid: 'bob' }, role: 'REVIEWER', state: 'changes_requested' }, { user: { uuid: 'me' }, role: 'PARTICIPANT', state: null }],
     _statuses: [{ state: 'FAILED' }, { state: 'SUCCESSFUL' }],
     _comments: [
-      c(1, 'ann', 1, { inline: line, resolution: null }), // open, waiting
-      c(2, 'bob', 1, { inline: line, resolution: null }), // open, I answered
+      c(1, 'ann', 1, { ...th, resolution: null }), // open, waiting
+      c(2, 'bob', 1, { ...th, resolution: null }), // open, I answered
       c(3, 'me', 2, { parent: { id: 2 } }),
-      c(4, 'bob', 1, { inline: line, resolution: {} }), // resolved
+      c(4, 'bob', 1, { ...th, resolution: {} }), // resolved
       c(5, 'ann', 3), // GitHub general comment, answered by my later general comment
       c(6, 'me', 4),
       c(7, 'bob', 5), // GitHub general comment after mine: waiting
       c(8, 'ann', 6, { deleted: true }),
     ],
   };
-  const fb = feedback(own, me);
+  const fb = feedback(own, me, true);
+  // On Bitbucket every thread can be resolved, so a general comment stays open until it is, whoever wrote last.
+  assert.deepEqual(feedback(own, me).threads.map((t) => [t.root.id, t.open]), [[1, true], [2, true], [4, false], [5, true], [6, true], [7, true]]);
   assert.deepEqual(fb.threads.map((t) => [t.root.id, t.open, t.waiting, t.resolved]), [[1, true, true, false], [2, true, false, false], [4, false, false, true], [5, false, false, false], [6, false, false, false], [7, true, true, false]]);
   assert.deepEqual([fb.open, fb.waiting, fb.reviewers, fb.approved, fb.changes, fb.failed], [3, 2, 2, 1, 1, 1]);
   assert.equal(fb.latest, Date.parse('2026-01-05T00:00:00Z'));

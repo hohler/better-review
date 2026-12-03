@@ -136,7 +136,7 @@ function syncState(repo, id, pr) {
   // My own pull request: the sidebar row shows where the review stands.
   const own = Object.values(inboxes).flatMap((i) => i.mine ?? []).find((i) => i.repo === repo && i.id === id);
   if (own) {
-    const { threads, ...fb } = feedback(pr, isMe);
+    const { threads, ...fb } = feedback(pr, isMe, isGh(repo));
     if (JSON.stringify(own.fb) !== JSON.stringify(fb)) (own.fb = fb), save('inboxes', inboxes), renderSide();
   }
   if (!item || (!!item.attention?.approved === next.approved && (item.attention?.participantState ?? null) === next.participantState)) return;
@@ -489,7 +489,7 @@ function threadEl(root, comments, post, lang, since = Infinity) {
     onclick: () => set(slot, commentForm((text, pending) => post({ text, pending, replyTo: root.id }), () => set(slot, bar), { lang, later: !post.linesOnly })),
   });
   // Bitbucket resolves any thread, GitHub only threads on a line (those carry the id of the thread).
-  const can = !root.pending && (host === 'GitHub' ? !!root.thread : !!root.inline || root.resolution !== undefined);
+  const can = !root.pending && (host !== 'GitHub' || !!root.thread);
   const resolve = can && h('button', { textContent: root.resolution ? 'Reopen' : 'Resolve', title: root.resolution ? 'Mark this thread as open again' : 'Mark this thread as done', onclick: (e) => ((e.target.disabled = true), post({ resolve: root.id, thread: root.thread, resolved: !root.resolution }).catch((ex) => ((e.target.disabled = false), alert(ex)))) });
   const bar = h('div', { className: 'tacts' }, reply, resolve);
   slot.append(bar);
@@ -827,7 +827,7 @@ function draw(repo, id, data, guide) {
   const mine = pr.participants?.find((p) => isMe(p.user?.uuid));
   const changes = mine?.state === 'changes_requested';
   const own = isMe(pr.author?.uuid);
-  const fb = own && feedback(pr, isMe);
+  const fb = own && feedback(pr, isMe, gh);
   const redraw = () => {
     const y = main.scrollTop;
     draw(repo, id, data, guide);
