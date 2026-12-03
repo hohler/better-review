@@ -486,9 +486,13 @@ function threadEl(root, comments, post, lang, since = Infinity) {
   const slot = h('div');
   const reply = h('button', {
     textContent: 'Reply',
-    onclick: () => set(slot, commentForm((text, pending) => post({ text, pending, replyTo: root.id }), () => set(slot, reply), { lang, later: !post.linesOnly })),
+    onclick: () => set(slot, commentForm((text, pending) => post({ text, pending, replyTo: root.id }), () => set(slot, bar), { lang, later: !post.linesOnly })),
   });
-  slot.append(reply);
+  // Bitbucket resolves any thread, GitHub only threads on a line (those carry the id of the thread).
+  const can = !root.pending && (host === 'GitHub' ? !!root.thread : !!root.inline || root.resolution !== undefined);
+  const resolve = can && h('button', { textContent: root.resolution ? 'Reopen' : 'Resolve', title: root.resolution ? 'Mark this thread as open again' : 'Mark this thread as done', onclick: (e) => ((e.target.disabled = true), post({ resolve: root.id, thread: root.thread, resolved: !root.resolution }).catch((ex) => ((e.target.disabled = false), alert(ex)))) });
+  const bar = h('div', { className: 'tacts' }, reply, resolve);
+  slot.append(bar);
   const item = (c) => {
     const text = c.content?.raw ?? '';
     const body = h('div', {}, rich(text));
@@ -842,10 +846,11 @@ function draw(repo, id, data, guide) {
     const i = cards.findIndex((c) => c.id === nextAfter);
     (cards[i + 1] ?? cards[i]).scrollIntoView({ block: 'start' });
   };
-  // One write path for comments: new or reply ({ text, ... }), edit ({ edit: commentId, text }), delete ({ remove: commentId }).
+  // One write path for comments: new or reply ({ text, ... }), edit ({ edit: commentId, text }), delete ({ remove: commentId }), resolve or reopen ({ resolve: rootId, thread, resolved }).
   const post = async (args) => {
     // Comment ids are numbers on Bitbucket and tagged text on GitHub: the backend takes text.
-    if (args.remove) await invoke('comment_delete', { repo, id, comment: String(args.remove) });
+    if (args.resolve != null) await invoke('comment_resolve', { repo, id, comment: String(args.resolve), thread: args.thread, resolved: args.resolved });
+    else if (args.remove) await invoke('comment_delete', { repo, id, comment: String(args.remove) });
     else if (args.edit) await invoke('comment_update', { repo, id, comment: String(args.edit), text: args.text });
     else await invoke('comment', { repo, id, ...args, replyTo: args.replyTo == null ? undefined : String(args.replyTo) });
     await reload(repo, id);

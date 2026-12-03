@@ -448,6 +448,20 @@ async fn comment_delete(repo: String, id: u64, comment: String) -> Result<String
     bg(move || run("twg", &["bb", "prs", "comment", "delete", &format!("--pull-request={id}"), &format!("--comment={comment}"), &format!("--repo={repo}"), "--yes"], None)).await
 }
 
+// thread: GitHub's id of the thread, Bitbucket resolves by the id of the first comment.
+#[tauri::command]
+async fn comment_resolve(repo: String, id: u64, comment: String, thread: Option<String>, resolved: bool) -> Result<String, String> {
+    slug(&repo, true)?;
+    slug(&comment, false)?;
+    if github::repo(&repo).is_some() {
+        let thread = thread.ok_or("This comment cannot be resolved on GitHub")?;
+        slug(&thread, false)?;
+        return bg(move || github::resolve(&thread, resolved)).await;
+    }
+    let verb = if resolved { "resolve" } else { "reopen" };
+    bg(move || run("twg", &["bb", "prs", "comment", verb, &format!("--pull-request={id}"), &format!("--comment={comment}"), &format!("--repo={repo}")], None)).await
+}
+
 #[tauri::command]
 async fn review(repo: String, id: u64, action: String, text: Option<String>) -> Result<String, String> {
     slug(&repo, true)?;
@@ -492,7 +506,7 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![inbox, pr, diff, file, guide, tour, digest, models, installed, agent_test, comment, comment_update, comment_delete, review, open_url])
+        .invoke_handler(tauri::generate_handler![inbox, pr, diff, file, guide, tour, digest, models, installed, agent_test, comment, comment_update, comment_delete, comment_resolve, review, open_url])
         .run(tauri::generate_context!())
         .expect("failed to start Better Review");
 }

@@ -11,7 +11,7 @@ pub fn repo(repo: &str) -> Option<&str> {
 
 // ponytail: first 100 of every list, no paging. Page with cursors if a PR or inbox outgrows that.
 const INBOX: &str = "query { viewer { login } requested: search(query: \"is:pr is:open archived:false review-requested:@me\", type: ISSUE, first: 100) { nodes { ...item } } reviewed: search(query: \"is:pr is:open archived:false reviewed-by:@me -author:@me\", type: ISSUE, first: 100) { nodes { ...item } } authored: search(query: \"is:pr is:open archived:false author:@me\", type: ISSUE, first: 100) { nodes { ...item } } } fragment item on PullRequest { number title updatedAt isDraft url author { login } repository { nameWithOwner } viewerLatestReview { state } }";
-const PR: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { id title body state updatedAt url headRefName baseRefName headRefOid author { login } reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } latestReviews(first: 100) { nodes { state author { login } } } reviews(first: 100) { nodes { databaseId url state body createdAt author { login } } } comments(first: 100) { nodes { databaseId url body createdAt author { login } } } reviewThreads(first: 100) { nodes { isResolved path line originalLine diffSide comments(first: 100) { nodes { databaseId url body createdAt state author { login } } } } } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion detailsUrl completedAt startedAt } ... on StatusContext { context state targetUrl createdAt } } } } } } } } } }";
+const PR: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { id title body state updatedAt url headRefName baseRefName headRefOid author { login } reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } latestReviews(first: 100) { nodes { state author { login } } } reviews(first: 100) { nodes { databaseId url state body createdAt author { login } } } comments(first: 100) { nodes { databaseId url body createdAt author { login } } } reviewThreads(first: 100) { nodes { id isResolved path line originalLine diffSide comments(first: 100) { nodes { databaseId url body createdAt state author { login } } } } } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion detailsUrl completedAt startedAt } ... on StatusContext { context state targetUrl createdAt } } } } } } } } } }";
 const MY_REVIEWS: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviews(last: 100) { nodes { databaseId state author { login } } } } } }";
 const ADD_THREAD: &str = "mutation($input: AddPullRequestReviewThreadInput!) { addPullRequestReviewThread(input: $input) { thread { id } } }";
 
@@ -135,6 +135,7 @@ fn shape_pr(data: &Value) -> Value {
             let mut out = json!({ "id": id, "user": user(&c["author"]), "content": { "raw": c["body"] }, "created_on": c["createdAt"], "links": { "html": { "href": c["url"] } }, "inline": inline, "pending": c["state"] == "PENDING" });
             if root.is_null() {
                 out["resolution"] = if t["isResolved"] == true { json!({}) } else { Value::Null };
+                out["thread"] = t["id"].clone(); // what resolving needs: the thread, not the comment
                 root = id;
             } else {
                 out["parent"] = json!({ "id": root });
@@ -235,6 +236,12 @@ pub fn comment_update(repo: &str, comment: &str, text: &str) -> Result<String, S
 
 pub fn comment_delete(repo: &str, comment: &str) -> Result<String, String> {
     api("DELETE", &comment_path(repo, comment)?, Value::Null).map(|_| String::new())
+}
+
+// Only line threads can be resolved on GitHub, by the id of the thread.
+pub fn resolve(thread: &str, resolved: bool) -> Result<String, String> {
+    let name = if resolved { "resolveReviewThread" } else { "unresolveReviewThread" };
+    graphql(&format!("mutation($id: ID!) {{ {name}(input: {{ threadId: $id }}) {{ thread {{ id }} }} }}"), json!({ "id": thread })).map(|_| String::new())
 }
 
 // GitHub has no "unapprove": taking a verdict back means dismissing that review.

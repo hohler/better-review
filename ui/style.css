@@ -378,3 +378,4 @@ details.done[open] > summary { margin-bottom: 12px; }
 .ditem a:hover { color: var(--text); text-decoration: underline; }
 .digest.ask { display: flex; gap: 12px; align-items: center; }
 .digest.ask button { white-space: nowrap; }
+.tacts { display: flex; gap: 6px; }
