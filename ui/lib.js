@@ -447,6 +447,7 @@ export function feedback(pr, isMe, gh = false) {
     approved: people.filter((p) => p.state === 'approved').length,
     changes: people.filter((p) => p.state === 'changes_requested').length,
     failed: builds.filter((b) => b.state === 'FAILED' || b.state === 'STOPPED').length,
+    conflict: pr._merge?.conflict === true,
     running: builds.filter((b) => b.state === 'INPROGRESS').length,
   };
 }

@@ -275,5 +275,15 @@
     "path": "src/giftcards/gift-card.spec.ts"
    }
   }
- ]
+ ],
+ "_merge": {
+  "conflict": true,
+  "files": [
+   {
+    "path": "src/giftcards/gift-card.service.ts",
+    "scenario": "content",
+    "message": "File modified in both source and destination"
+   }
+  ]
+ }
 }

@@ -11,7 +11,7 @@ pub fn repo(repo: &str) -> Option<&str> {
 
 // ponytail: first 100 of every list, no paging. Page with cursors if a PR or inbox outgrows that.
 const INBOX: &str = "query { viewer { login } requested: search(query: \"is:pr is:open archived:false review-requested:@me\", type: ISSUE, first: 100) { nodes { ...item } } reviewed: search(query: \"is:pr is:open archived:false reviewed-by:@me -author:@me\", type: ISSUE, first: 100) { nodes { ...item } } authored: search(query: \"is:pr is:open archived:false author:@me\", type: ISSUE, first: 100) { nodes { ...item } } } fragment item on PullRequest { number title updatedAt isDraft url author { login } repository { nameWithOwner } viewerLatestReview { state } }";
-const PR: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { id title body state updatedAt url headRefName baseRefName headRefOid author { login } reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } latestReviews(first: 100) { nodes { state author { login } } } reviews(first: 100) { nodes { id isMinimized viewerCanMinimize databaseId url state body createdAt author { login } } } comments(first: 100) { nodes { id isMinimized viewerCanMinimize databaseId url body createdAt author { login } } } reviewThreads(first: 100) { nodes { id isResolved path line originalLine diffSide comments(first: 100) { nodes { databaseId url body createdAt state author { login } } } } } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion detailsUrl completedAt startedAt } ... on StatusContext { context state targetUrl createdAt } } } } } } } } } }";
+const PR: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { id title body state mergeable updatedAt url headRefName baseRefName headRefOid author { login } reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } latestReviews(first: 100) { nodes { state author { login } } } reviews(first: 100) { nodes { id isMinimized viewerCanMinimize databaseId url state body createdAt author { login } } } comments(first: 100) { nodes { id isMinimized viewerCanMinimize databaseId url body createdAt author { login } } } reviewThreads(first: 100) { nodes { id isResolved path line originalLine diffSide comments(first: 100) { nodes { databaseId url body createdAt state author { login } } } } } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion detailsUrl completedAt startedAt } ... on StatusContext { context state targetUrl createdAt } } } } } } } } } }";
 const MY_REVIEWS: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviews(last: 100) { nodes { databaseId state author { login } } } } } }";
 const ADD_THREAD: &str = "mutation($input: AddPullRequestReviewThreadInput!) { addPullRequestReviewThread(input: $input) { thread { id } } }";
 
@@ -182,6 +182,8 @@ fn shape_pr(data: &Value) -> Value {
         "destination": { "branch": { "name": p["baseRefName"] } },
         "links": { "html": { "href": p["url"] } },
         "participants": people, "_comments": comments, "_statuses": statuses,
+        // GitHub says whether there is a conflict, not in which files. UNKNOWN while it is still working it out.
+        "_merge": { "conflict": match p["mergeable"].as_str() { Some("CONFLICTING") => json!(true), Some("MERGEABLE") => json!(false), _ => Value::Null }, "files": [] },
     })
 }
 
@@ -313,7 +315,7 @@ mod tests {
     fn pr_takes_the_bitbucket_shape() {
         let c = |id: u64, at: &str, state: &str| json!({ "databaseId": id, "body": format!("c{id}"), "createdAt": at, "state": state, "author": { "login": "ann" } });
         let data = json!({ "repository": { "pullRequest": {
-            "title": "T", "body": "B", "state": "OPEN", "updatedAt": "2026-01-03", "url": "https://github.com/acme/shop/pull/7", "headRefName": "feat", "baseRefName": "main", "headRefOid": "abc", "author": { "login": "ann" },
+            "title": "T", "body": "B", "state": "OPEN", "mergeable": "CONFLICTING", "updatedAt": "2026-01-03", "url": "https://github.com/acme/shop/pull/7", "headRefName": "feat", "baseRefName": "main", "headRefOid": "abc", "author": { "login": "ann" },
             "reviewRequests": { "nodes": [{ "requestedReviewer": { "login": "bob" } }, { "requestedReviewer": { "name": "core" } }] },
             "latestReviews": { "nodes": [{ "state": "APPROVED", "author": { "login": "bob" } }, { "state": "CHANGES_REQUESTED", "author": { "login": "cy" } }] },
             "reviews": { "nodes": [{ "databaseId": 5, "state": "CHANGES_REQUESTED", "body": "Please fix", "createdAt": "2026-01-02T03", "author": { "login": "cy" } }, { "databaseId": 6, "state": "PENDING", "body": "draft", "createdAt": "2026-01-02T04", "author": { "login": "me" } }] },
@@ -330,6 +332,7 @@ mod tests {
         } } });
         let pr = shape_pr(&data);
         assert_eq!(pr["source"]["commit"]["hash"], "abc");
+        assert_eq!(pr["_merge"]["conflict"], true);
         assert_eq!(pr["links"]["html"]["href"], "https://github.com/acme/shop/pull/7");
         let general = pr["_comments"].as_array().unwrap().iter().find(|c| c["id"] == "i9").unwrap();
         assert_eq!(general["links"]["html"]["href"], "https://github.com/acme/shop/pull/7#issuecomment-9");

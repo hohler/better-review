@@ -253,13 +253,13 @@ function addSource(ws) {
 function ownRow(i) {
   const f = i.fb;
   const fresh = f && f.latest > load(seenKey(i.repo, i.id), Infinity);
-  const bits = !f ? [] : [f.open > 0 && `${f.open} open`, f.changes > 0 && 'changes requested', f.reviewers > 0 && `${f.approved}/${f.reviewers} approved`, f.failed > 0 && 'build failed'].filter(Boolean);
-  const ready = f && !f.open && !f.changes && !f.failed && f.approved > 0;
+  const bits = !f ? [] : [f.conflict && 'merge conflict', f.open > 0 && `${f.open} open`, f.changes > 0 && 'changes requested', f.reviewers > 0 && `${f.approved}/${f.reviewers} approved`, f.failed > 0 && 'build failed'].filter(Boolean);
+  const ready = f && !f.conflict && !f.open && !f.changes && !f.failed && f.approved > 0;
   return h(
     'a',
     { className: 'pr' + (current === key(i.repo, i.id) ? ' active' : ''), onclick: () => select(i.repo, i.id) },
     h('span', {}, fresh && h('i', { className: 'dot', title: 'New comments since you last looked' }), i.title),
-    bits.length > 0 && h('small', { className: ready ? 'plus' : f.changes || f.failed ? 'warn' : '', textContent: ready ? '✓ Approved, nothing open' : bits.join(' · ') }),
+    bits.length > 0 && h('small', { className: ready ? 'plus' : f.conflict || f.changes || f.failed ? 'warn' : '', textContent: ready ? '✓ Approved, nothing open' : bits.join(' · ') }),
     h('small', { textContent: `#${i.id} · ${ago(i.updatedOn)}` }),
   );
 }
@@ -538,6 +538,7 @@ function infoEl(pr, files, reviewed, mine, openFile) {
   const yours = !mine ? null : mine.state === 'approved' ? ['You approved', 'plus'] : mine.state === 'changes_requested' ? ['You requested changes', 'warn'] : ['Waiting for your review', ''];
   const sum = (k) => files.reduce((n, f) => n + f[k], 0);
   const done = files.filter((f) => reviewed?.has(f.path)).length;
+  const conflict = (pr.state === 'OPEN' || !pr.state) && pr._merge?.conflict === true && pr._merge;
   const part = (label, ...kids) => h('section', {}, h('h4', { textContent: label }), kids);
   // Builds come with the PR, one per pipeline or check. Problems first, each linked to its page.
   const BUILD = { FAILED: ['✕', 'Failed', 'minus', 0], STOPPED: ['✕', 'Stopped', 'minus', 0], INPROGRESS: ['◌', 'Running', 'warn', 1], SUCCESSFUL: ['✓', 'Passed', 'plus', 2] };
@@ -553,7 +554,7 @@ function infoEl(pr, files, reviewed, mine, openFile) {
   return h(
     'aside',
     { className: 'info' },
-    part('Status', h('div', { className: 'who' }, h('span', { textContent: pr.state === 'OPEN' || !pr.state ? 'Open' : pr.state[0] + pr.state.slice(1).toLowerCase() }), yours && h('span', { className: `tag ${yours[1]}`, textContent: yours[0] }))),
+    part('Status', h('div', { className: 'who' }, h('span', { textContent: pr.state === 'OPEN' || !pr.state ? 'Open' : pr.state[0] + pr.state.slice(1).toLowerCase() }), yours && h('span', { className: `tag ${yours[1]}`, textContent: yours[0] })), conflict && [h('div', { className: 'who', title: 'The source branch cannot be merged into the target as it is' }, h('span', { className: 'minus', textContent: '✕' }), h('span', { textContent: 'Merge conflict' })), conflict.files.map((c) => h('div', { className: 'who sub', title: c.message ?? '' }, h('a', { className: 'name', textContent: c.path.split('/').pop(), onclick: () => openFile(c.path) })))]),
     people.length > 0 && part('Reviewers', people.map(person)),
     part('Builds', builds.length ? builds.map(build) : h('div', { className: 'who muted', textContent: 'No builds for this pull request' })),
     part('Changes', h('div', { className: 'who' }, h('span', { textContent: `${files.length} file${files.length === 1 ? '' : 's'}` }), h('span', { className: 'stats' }, h('span', { className: 'plus', textContent: `+${sum('added')}` }), ' ', h('span', { className: 'minus', textContent: `−${sum('removed')}` })))),

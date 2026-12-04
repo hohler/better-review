@@ -122,7 +122,23 @@ async fn pr(repo: String, id: u64) -> Result<String, String> {
     if let Some(r) = github::repo(&repo).map(str::to_owned) {
         return bg(move || github::pr(&r, id)).await;
     }
-    bg(move || run("twg", &["bb", "prs", "get", &id.to_string(), "--repo", &repo, "--comments", "--statuses", "-o", "json"], None)).await
+    bg(move || {
+        let n = id.to_string();
+        // Conflicts are a second call, run alongside. If it fails the pull request still opens, with the merge state unknown.
+        let side = {
+            let (repo, n) = (repo.clone(), n.clone());
+            std::thread::spawn(move || run("twg", &["bb", "prs", "conflicts", &n, "--repo", &repo, "-o", "json"], None))
+        };
+        let out = run("twg", &["bb", "prs", "get", &n, "--repo", &repo, "--comments", "--statuses", "-o", "json"], None)?;
+        let files = side.join().ok().and_then(|r| r.ok()).and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).and_then(|v| v.as_array().cloned());
+        let Ok(mut pr) = serde_json::from_str::<serde_json::Value>(&out) else { return Ok(out) };
+        pr["_merge"] = match files {
+            Some(f) => serde_json::json!({ "conflict": !f.is_empty(), "files": f }),
+            None => serde_json::json!({ "conflict": null, "files": [] }),
+        };
+        Ok(pr.to_string())
+    })
+    .await
 }
 
 #[tauri::command]

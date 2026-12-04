@@ -237,6 +237,9 @@ assert.deepEqual(covered.sort(), tf.map((f) => f.path).sort());
     ],
   };
   const fb = feedback(own, me, true);
+  assert.equal(fb.conflict, false);
+  assert.equal(feedback({ ...own, _merge: { conflict: true, files: [] } }, me, true).conflict, true);
+  assert.equal(feedback({ ...own, _merge: { conflict: null, files: [] } }, me, true).conflict, false); // unknown is not a conflict
   // On Bitbucket every thread can be resolved, so a general comment stays open until it is, whoever wrote last.
   assert.deepEqual(feedback(own, me).threads.map((t) => [t.root.id, t.open]), [[1, true], [2, true], [4, false], [5, true], [6, true], [7, true]]);
   assert.deepEqual(fb.threads.map((t) => [t.root.id, t.open, t.waiting, t.resolved]), [[1, true, true, false], [2, true, false, false], [4, false, false, true], [5, false, false, false], [6, false, false, false], [7, true, true, false]]);

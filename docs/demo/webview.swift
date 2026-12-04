@@ -4,7 +4,9 @@ import WebKit
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 880), styleMask: [.titled], backing: .buffered, defer: false)
-let web = WKWebView(frame: win.contentView!.bounds)
+let cfg = WKWebViewConfiguration()
+cfg.websiteDataStore = .nonPersistent() // no cache, or an old fixture is shown
+let web = WKWebView(frame: win.contentView!.bounds, configuration: cfg)
 win.contentView!.addSubview(web)
 win.orderFrontRegardless()
 web.load(URLRequest(url: URL(string: "http://127.0.0.1:4718/docs/demo/index.html?t=\(Date().timeIntervalSince1970)")!, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData))

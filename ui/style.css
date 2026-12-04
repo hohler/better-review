@@ -295,6 +295,8 @@ form.comment .foot small { margin-left: auto; }
 .info h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .info .who { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
 .info .who .stats, .info .who small { margin-left: auto; }
+.info .who.sub { padding-left: 20px; font-size: 13px; }
+.info .who.sub a:hover { text-decoration: underline; cursor: pointer; }
 .info .warn { color: light-dark(#b45309, #f0a34a); }
 .info .tag { background: none; }
 .info .tag.plus, .info .tag.warn { border-color: currentColor; }
