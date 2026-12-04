@@ -1208,7 +1208,15 @@ grip.ondblclick = () => {
 // Find in page (Cmd+F): WKWebView has no built-in find bar, so matches are marked with the CSS Custom Highlight API.
 // It searches what is rendered: collapsed files and diffs still behind "Show diff" are not included.
 const find = { bar: null, ranges: [], i: 0 };
+// WKWebView leaves the marks of removed ranges on screen, so the elements that held them are made to paint again.
+const findRepaint = (ranges) => {
+  const els = new Set(ranges.map((r) => r.commonAncestorContainer).map((n) => (n.nodeType === 1 ? n : n.parentElement)).filter(Boolean));
+  for (const el of els) el.style.visibility = 'hidden';
+  document.body.offsetHeight; // the hidden state has to be seen once, or nothing counts as changed
+  for (const el of els) el.style.visibility = '';
+};
 function findRun(query, step = 0) {
+  const old = find.ranges;
   const stale = find.ranges[0] && !find.ranges[0].startContainer.isConnected; // the page was redrawn since the last search
   if (step === 0 || stale) {
     find.ranges = [];
@@ -1250,17 +1258,18 @@ function findRun(query, step = 0) {
   find.i = n ? (Math.min(find.i, n - 1) + step + n) % n : 0;
   CSS.highlights.set('find', new Highlight(...find.ranges));
   CSS.highlights.set('find-current', new Highlight(...(n ? [find.ranges[find.i]] : [])));
+  findRepaint(old);
   if (n) find.ranges[find.i].startContainer.parentElement.scrollIntoView({ block: 'center' });
   find.bar.querySelector('small').textContent = !query ? '' : n ? `${find.i + 1} of ${n}${n === 5000 ? '+' : ''}` : 'No matches';
 }
 function findOpen() {
   if (!find.bar) {
     const input = h('input', { placeholder: 'Find in page', oninput: () => findRun(input.value) });
-    // WKWebView does not repaint when a highlight is deleted, so closing swaps in empty ones (as a search without matches does).
     const close = () => {
       find.bar.hidden = true;
-      find.ranges = [];
-      for (const name of ['find', 'find-current']) CSS.highlights.get(name)?.clear(), CSS.highlights.set(name, new Highlight());
+      CSS.highlights.delete('find');
+      CSS.highlights.delete('find-current');
+      findRepaint(find.ranges.splice(0));
     };
     find.close = close;
     input.onkeydown = (e) => void (e.key === 'Enter' && findRun(input.value, e.shiftKey ? -1 : 1)); // void: returning false would block typing
