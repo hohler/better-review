@@ -240,6 +240,9 @@ async function refreshInbox() {
   // Reload every PR for its real approval state, four at a time, before the slower guides. GitHub's inbox already has it.
   const all = [...workspaces.filter((ws) => ws !== GH).flatMap((ws) => inboxes[ws]?.items ?? []), ...workspaces.flatMap(mineOf)];
   for (let i = 0; i < all.length; i += 4) await Promise.all(all.slice(i, i + 4).map((p) => (key(p.repo, p.id) === current ? null : (prs.delete(key(p.repo, p.id)), loadPr(p.repo, p.id).catch(() => {})))));
+  // The open pull request is reloaded too, in place. Not while a comment is being written: a redraw would lose it.
+  const open = Object.values(inboxes).flatMap((i) => [...(i.items ?? []), ...(i.mine ?? [])]).find((p) => key(p.repo, p.id) === current);
+  if (open && ![...main.querySelectorAll('textarea')].some((t) => t.value.trim())) await reload(open.repo, open.id);
 }
 
 function addSource(ws) {
