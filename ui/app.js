@@ -1263,7 +1263,7 @@ function findOpen() {
       for (const name of ['find', 'find-current']) CSS.highlights.get(name)?.clear(), CSS.highlights.set(name, new Highlight());
     };
     find.close = close;
-    input.onkeydown = (e) => e.key === 'Enter' && findRun(input.value, e.shiftKey ? -1 : 1);
+    input.onkeydown = (e) => void (e.key === 'Enter' && findRun(input.value, e.shiftKey ? -1 : 1)); // void: returning false would block typing
     find.bar = h('div', { className: 'findbar' }, input, h('small'), h('button', { textContent: '↑', title: 'Previous (Shift+Enter)', onclick: () => findRun(input.value, -1) }), h('button', { textContent: '↓', title: 'Next (Enter)', onclick: () => findRun(input.value, 1) }), h('button', { textContent: '×', title: 'Close (Esc)', onclick: close }));
     document.body.append(find.bar);
   }
