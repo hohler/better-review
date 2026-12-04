@@ -456,7 +456,8 @@ async fn comment_resolve(repo: String, id: u64, comment: String, thread: Option<
     if github::repo(&repo).is_some() {
         let thread = thread.ok_or("This comment cannot be resolved on GitHub")?;
         slug(&thread, false)?;
-        return bg(move || github::resolve(&thread, resolved)).await;
+        let line = comment.starts_with('r'); // r: comment on a line, i and v: general comment and review text
+        return bg(move || github::resolve(&thread, line, resolved)).await;
     }
     let verb = if resolved { "resolve" } else { "reopen" };
     bg(move || run("twg", &["bb", "prs", "comment", verb, &format!("--pull-request={id}"), &format!("--comment={comment}"), &format!("--repo={repo}")], None)).await

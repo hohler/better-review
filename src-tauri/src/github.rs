@@ -11,7 +11,7 @@ pub fn repo(repo: &str) -> Option<&str> {
 
 // ponytail: first 100 of every list, no paging. Page with cursors if a PR or inbox outgrows that.
 const INBOX: &str = "query { viewer { login } requested: search(query: \"is:pr is:open archived:false review-requested:@me\", type: ISSUE, first: 100) { nodes { ...item } } reviewed: search(query: \"is:pr is:open archived:false reviewed-by:@me -author:@me\", type: ISSUE, first: 100) { nodes { ...item } } authored: search(query: \"is:pr is:open archived:false author:@me\", type: ISSUE, first: 100) { nodes { ...item } } } fragment item on PullRequest { number title updatedAt isDraft url author { login } repository { nameWithOwner } viewerLatestReview { state } }";
-const PR: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { id title body state updatedAt url headRefName baseRefName headRefOid author { login } reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } latestReviews(first: 100) { nodes { state author { login } } } reviews(first: 100) { nodes { databaseId url state body createdAt author { login } } } comments(first: 100) { nodes { databaseId url body createdAt author { login } } } reviewThreads(first: 100) { nodes { id isResolved path line originalLine diffSide comments(first: 100) { nodes { databaseId url body createdAt state author { login } } } } } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion detailsUrl completedAt startedAt } ... on StatusContext { context state targetUrl createdAt } } } } } } } } } }";
+const PR: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { id title body state updatedAt url headRefName baseRefName headRefOid author { login } reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } } latestReviews(first: 100) { nodes { state author { login } } } reviews(first: 100) { nodes { id isMinimized viewerCanMinimize databaseId url state body createdAt author { login } } } comments(first: 100) { nodes { id isMinimized viewerCanMinimize databaseId url body createdAt author { login } } } reviewThreads(first: 100) { nodes { id isResolved path line originalLine diffSide comments(first: 100) { nodes { databaseId url body createdAt state author { login } } } } } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion detailsUrl completedAt startedAt } ... on StatusContext { context state targetUrl createdAt } } } } } } } } } }";
 const MY_REVIEWS: &str = "query($owner: String!, $name: String!, $number: Int!) { viewer { login } repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviews(last: 100) { nodes { databaseId state author { login } } } } } }";
 const ADD_THREAD: &str = "mutation($input: AddPullRequestReviewThreadInput!) { addPullRequestReviewThread(input: $input) { thread { id } } }";
 
@@ -116,14 +116,20 @@ fn shape_pr(data: &Value) -> Value {
         people.push(json!({ "user": u, "role": "REVIEWER", "approved": false, "state": null }));
     }
 
+    // General comments cannot be resolved, only hidden: a hidden one counts as resolved, "hide" is the id to do it with.
+    let hidden = |c: &Value, mut out: Value| {
+        out["resolution"] = if c["isMinimized"] == true { json!({}) } else { Value::Null };
+        out["hide"] = if c["viewerCanMinimize"] == true { c["id"].clone() } else { Value::Null };
+        out
+    };
     let mut comments: Vec<Value> = Vec::new();
     for c in nodes(&p["comments"]) {
-        comments.push(json!({ "id": format!("i{}", c["databaseId"]), "user": user(&c["author"]), "content": { "raw": c["body"] }, "created_on": c["createdAt"], "links": { "html": { "href": c["url"] } } }));
+        comments.push(hidden(&c, json!({ "id": format!("i{}", c["databaseId"]), "user": user(&c["author"]), "content": { "raw": c["body"] }, "created_on": c["createdAt"], "links": { "html": { "href": c["url"] } } })));
     }
     // The text of a review is part of the discussion. GitHub cannot delete it, so the app does not offer to.
     for r in nodes(&p["reviews"]) {
         if r["state"] != "PENDING" && !r["body"].as_str().unwrap_or("").trim().is_empty() {
-            comments.push(json!({ "id": format!("v{}", r["databaseId"]), "user": user(&r["author"]), "content": { "raw": r["body"] }, "created_on": r["createdAt"], "links": { "html": { "href": r["url"] } }, "readonly": true }));
+            comments.push(hidden(&r, json!({ "id": format!("v{}", r["databaseId"]), "user": user(&r["author"]), "content": { "raw": r["body"] }, "created_on": r["createdAt"], "links": { "html": { "href": r["url"] } }, "readonly": true })));
         }
     }
     for t in nodes(&p["reviewThreads"]) {
@@ -238,10 +244,15 @@ pub fn comment_delete(repo: &str, comment: &str) -> Result<String, String> {
     api("DELETE", &comment_path(repo, comment)?, Value::Null).map(|_| String::new())
 }
 
-// Only line threads can be resolved on GitHub, by the id of the thread.
-pub fn resolve(thread: &str, resolved: bool) -> Result<String, String> {
-    let name = if resolved { "resolveReviewThread" } else { "unresolveReviewThread" };
-    graphql(&format!("mutation($id: ID!) {{ {name}(input: {{ threadId: $id }}) {{ thread {{ id }} }} }}"), json!({ "id": thread })).map(|_| String::new())
+// Line threads are resolved by the id of the thread. General comments (line false) are hidden as resolved instead.
+pub fn resolve(node: &str, line: bool, resolved: bool) -> Result<String, String> {
+    let call = match (line, resolved) {
+        (true, true) => "resolveReviewThread(input: { threadId: $id }) { thread { id } }",
+        (true, false) => "unresolveReviewThread(input: { threadId: $id }) { thread { id } }",
+        (false, true) => "minimizeComment(input: { subjectId: $id, classifier: RESOLVED }) { clientMutationId }",
+        (false, false) => "unminimizeComment(input: { subjectId: $id }) { clientMutationId }",
+    };
+    graphql(&format!("mutation($id: ID!) {{ {call} }}"), json!({ "id": node })).map(|_| String::new())
 }
 
 // GitHub has no "unapprove": taking a verdict back means dismissing that review.
@@ -306,7 +317,7 @@ mod tests {
             "reviewRequests": { "nodes": [{ "requestedReviewer": { "login": "bob" } }, { "requestedReviewer": { "name": "core" } }] },
             "latestReviews": { "nodes": [{ "state": "APPROVED", "author": { "login": "bob" } }, { "state": "CHANGES_REQUESTED", "author": { "login": "cy" } }] },
             "reviews": { "nodes": [{ "databaseId": 5, "state": "CHANGES_REQUESTED", "body": "Please fix", "createdAt": "2026-01-02T03", "author": { "login": "cy" } }, { "databaseId": 6, "state": "PENDING", "body": "draft", "createdAt": "2026-01-02T04", "author": { "login": "me" } }] },
-            "comments": { "nodes": [{ "databaseId": 9, "url": "https://github.com/acme/shop/pull/7#issuecomment-9", "body": "hi", "createdAt": "2026-01-02T05", "author": null }] },
+            "comments": { "nodes": [{ "id": "IC_9", "isMinimized": true, "viewerCanMinimize": true, "databaseId": 9, "url": "https://github.com/acme/shop/pull/7#issuecomment-9", "body": "hi", "createdAt": "2026-01-02T05", "author": null }] },
             "reviewThreads": { "nodes": [
                 { "isResolved": true, "path": "a.ts", "line": 12, "originalLine": 12, "diffSide": "RIGHT", "comments": { "nodes": [c(1, "2026-01-02T01", "SUBMITTED"), c(2, "2026-01-02T06", "PENDING")] } },
                 { "isResolved": false, "path": "a.ts", "line": 4, "originalLine": 4, "diffSide": "LEFT", "comments": { "nodes": [c(3, "2026-01-02T02", "SUBMITTED")] } },
@@ -336,6 +347,9 @@ mod tests {
         assert!(by("r3")["inline"]["to"].is_null());
         assert_eq!(by("v5")["readonly"], true);
         assert_eq!(by("i9")["user"]["uuid"], "ghost");
+        assert_eq!(by("i9")["hide"], "IC_9");
+        assert!(by("i9")["resolution"].is_object());
+        assert!(by("v5")["hide"].is_null() && by("v5")["resolution"].is_null());
         let states: Vec<&str> = pr["_statuses"].as_array().unwrap().iter().map(|s| s["state"].as_str().unwrap()).collect();
         assert_eq!(states, ["FAILED", "INPROGRESS", "SUCCESSFUL"]);
         assert_eq!(pr["_statuses"][1]["updated_on"], "t0");

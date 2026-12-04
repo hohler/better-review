@@ -488,9 +488,11 @@ function threadEl(root, comments, post, lang, since = Infinity) {
     textContent: 'Reply',
     onclick: () => set(slot, commentForm((text, pending) => post({ text, pending, replyTo: root.id }), () => set(slot, bar), { lang, later: !post.linesOnly })),
   });
-  // Bitbucket resolves any thread, GitHub only threads on a line (those carry the id of the thread).
-  const can = !root.pending && (host !== 'GitHub' || !!root.thread);
-  const resolve = can && h('button', { textContent: root.resolution ? 'Reopen' : 'Resolve', title: root.resolution ? 'Mark this thread as open again' : 'Mark this thread as done', onclick: (e) => ((e.target.disabled = true), post({ resolve: root.id, thread: root.thread, resolved: !root.resolution }).catch((ex) => ((e.target.disabled = false), alert(ex)))) });
+  // Bitbucket resolves any thread. GitHub resolves threads on a line (thread) and can only hide general comments (hide).
+  const node = root.thread ?? root.hide;
+  const can = !root.pending && (host !== 'GitHub' || !!node);
+  const names = root.hide ? ['Hide as resolved', 'Show again', 'Collapse this comment for everyone on GitHub', 'Show this comment on GitHub again'] : ['Resolve', 'Reopen', 'Mark this thread as done', 'Mark this thread as open again'];
+  const resolve = can && h('button', { textContent: names[root.resolution ? 1 : 0], title: names[root.resolution ? 3 : 2], onclick: (e) => ((e.target.disabled = true), post({ resolve: root.id, thread: node, resolved: !root.resolution }).catch((ex) => ((e.target.disabled = false), alert(ex)))) });
   const bar = h('div', { className: 'tacts' }, reply, resolve);
   slot.append(bar);
   const item = (c) => {
@@ -1254,15 +1256,14 @@ function findRun(query, step = 0) {
 function findOpen() {
   if (!find.bar) {
     const input = h('input', { placeholder: 'Find in page', oninput: () => findRun(input.value) });
+    // WKWebView does not repaint when a highlight is deleted, so closing swaps in empty ones (as a search without matches does).
     const close = () => {
       find.bar.hidden = true;
-      CSS.highlights.delete('find');
-      CSS.highlights.delete('find-current');
+      find.ranges = [];
+      for (const name of ['find', 'find-current']) CSS.highlights.get(name)?.clear(), CSS.highlights.set(name, new Highlight());
     };
-    input.onkeydown = (e) => {
-      if (e.key === 'Enter') findRun(input.value, e.shiftKey ? -1 : 1);
-      if (e.key === 'Escape') close();
-    };
+    find.close = close;
+    input.onkeydown = (e) => e.key === 'Enter' && findRun(input.value, e.shiftKey ? -1 : 1);
     find.bar = h('div', { className: 'findbar' }, input, h('small'), h('button', { textContent: '↑', title: 'Previous (Shift+Enter)', onclick: () => findRun(input.value, -1) }), h('button', { textContent: '↓', title: 'Next (Enter)', onclick: () => findRun(input.value, 1) }), h('button', { textContent: '×', title: 'Close (Esc)', onclick: close }));
     document.body.append(find.bar);
   }
@@ -1273,6 +1274,7 @@ function findOpen() {
   if (input.value) findRun(input.value);
 }
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && find.bar && !find.bar.hidden) return find.close(); // also when the focus has left the field
   if (!modKey(e) || document.querySelector('dialog[open]')) return;
   if (e.key === 'f') e.preventDefault(), findOpen();
   else if (e.key === 'g' && find.bar && !find.bar.hidden) e.preventDefault(), findRun(find.bar.querySelector('input').value, e.shiftKey ? -1 : 1);
