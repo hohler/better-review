@@ -825,6 +825,7 @@ function draw(repo, id, data, guide) {
   const byPath = Object.fromEntries(files.map((f) => [f.path, f]));
   const comments = (pr._comments ?? []).filter((c) => !c.deleted);
   const general = comments.filter((c) => !c.parent && !c.inline);
+  const onCode = comments.filter((c) => !c.parent && c.inline).sort((a, b) => a.inline.path.localeCompare(b.inline.path) || (a.inline.to ?? a.inline.from ?? 0) - (b.inline.to ?? b.inline.from ?? 0));
   const pendingCount = comments.filter((c) => c.pending).length;
   const mine = pr.participants?.find((p) => isMe(p.user?.uuid));
   const changes = mine?.state === 'changes_requested';
@@ -1039,10 +1040,8 @@ function draw(repo, id, data, guide) {
     el?.scrollIntoView({ block: 'start' });
   };
   // My own pull request: what the reviewers wrote, open threads first. Guide and tour explain code I wrote myself.
-  const feedbackView = () => {
-    const since = visit.k === key(repo, id) ? visit.since : Infinity;
-    save(seenKey(repo, id), Date.now());
-    const thread = (t) => {
+  // A thread with the lines it is about, so nobody has to look for it in the diff.
+  const codeThread = (t, since = Infinity) => {
       const at = t.root.inline;
       const lines = at ? threadContext(byPath[at.path], at) : [];
       const name = at?.path.split('/').pop();
@@ -1055,7 +1054,11 @@ function draw(repo, id, data, guide) {
         lines.length > 0 && h('div', { className: 'scroll' }, h('table', { className: 'diff' }, h('tbody', {}, lines.map((l) => h('tr', { className: l.t === '+' ? 'add' : l.t === '-' ? 'del' : '' }, h('td', { className: 'no plain', textContent: l.n ?? '−' }), highlight(h('td', { className: 'code' }), l.text, lang)))))),
         threadEl(t.root, comments, post, lang, since),
       );
-    };
+  };
+  const feedbackView = () => {
+    const since = visit.k === key(repo, id) ? visit.since : Infinity;
+    save(seenKey(repo, id), Date.now());
+    const thread = (t) => codeThread(t, since);
     const byPlace = (a, b) => (a.root.inline?.path ?? '').localeCompare(b.root.inline?.path ?? '') || (a.root.inline?.to ?? 0) - (b.root.inline?.to ?? 0);
     const open = fb.threads.filter((t) => t.open).sort((a, b) => b.waiting - a.waiting || byPlace(a, b));
     const rest = fb.threads.filter((t) => !t.open).sort(byPlace);
@@ -1132,6 +1135,7 @@ function draw(repo, id, data, guide) {
           {},
           guide && rich(g.summary, 'lead text'),
           pr.description && h('div', { className: 'box' }, h('h3', { textContent: 'Description' }), rich(pr.description)),
+          onCode.length > 0 && h('div', { className: 'box' }, h('h3', { textContent: `Code comments (${onCode.length})` }), onCode.filter((c) => !c.resolution).map((c) => codeThread({ root: c })), onCode.some((c) => c.resolution) && h('details', { className: 'done' }, h('summary', { textContent: `Resolved (${onCode.filter((c) => c.resolution).length})` }), onCode.filter((c) => c.resolution).map((c) => codeThread({ root: c })))),
           h('div', { className: 'box' }, h('h3', { textContent: `Discussion (${general.length})` }), general.map((c) => threadEl(c, comments, post)), commentForm((text, pending) => post({ text, pending }), null, { later: !post.linesOnly })),
         ),
         infoEl(pr, files, reviewed, mine, openFile),
