@@ -21,6 +21,11 @@ for theme in light dark; do
   "$chrome" --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$(mktemp -d)" --window-size=1280,820 --force-device-scale-factor=2 --virtual-time-budget=8000 --screenshot="$out/web-popover-$theme.png" "http://127.0.0.1:4718/docs/demo/#shot=tour&stop=3&sym=applyGiftCard&theme=$theme" >/dev/null 2>&1
   echo "web-popover-$theme.png"
 done
+# My own pull request with the feedback of the reviewers, for the website.
+for theme in light dark; do
+  "$chrome" --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$(mktemp -d)" --window-size=1280,820 --force-device-scale-factor=2 --virtual-time-budget=6000 --screenshot="$out/web-feedback-$theme.png" "http://127.0.0.1:4718/docs/demo/#shot=overview&pr=%23488&theme=$theme" >/dev/null 2>&1
+  echo "web-feedback-$theme.png"
+done
 # The sidebar alone, with both sources: the left edge of a taller overview shot. An offset of 0 would crop from the centre.
 for theme in light dark; do
   "$chrome" --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$(mktemp -d)" --window-size=1280,880 --force-device-scale-factor=2 --virtual-time-budget=6000 --screenshot="$out/web-sources-$theme.png" "http://127.0.0.1:4718/docs/demo/#shot=overview&theme=$theme" >/dev/null 2>&1

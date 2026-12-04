@@ -185,7 +185,7 @@
         <div>
           <p class="bar"><i class="done"></i><i class="done"></i><i class="now"></i><i></i><span>Stop 3 of 4</span></p>
           <h3>Comment where you read</h3>
-          <p>Click a line number to comment on it, reply in a thread, edit or delete what you wrote. Post a comment right away or add it to your pending review.</p>
+          <p>Click a line number to comment on it, reply in a thread, resolve it when it is done, edit or delete what you wrote. Post a comment right away or add it to your pending review.</p>
           <p>Comments are markdown, shown formatted while you type, with shortcuts for bold, code and lists.</p>
           <p>The plain diff is always one tab away, with syntax highlighting, expandable unchanged lines and a find bar.</p>
         </div>
@@ -199,18 +199,30 @@
         <div>
           <p class="bar"><i class="done"></i><i class="done"></i><i class="done"></i><i class="now"></i><span>Stop 4 of 4</span></p>
           <h3>Approve, or ask for changes</h3>
-          <p>Approve and request changes sit at the top of every pull request. The overview shows who else is reviewing and where they stand, whether the builds passed, and how many files you have covered.</p>
+          <p>Approve and request changes sit at the top of every pull request. The overview shows who else is reviewing and where they stand, whether the builds passed, and how many files you have covered. Every comment on the code is listed there too, each with the lines it is about.</p>
           <p>The sidebar lists the pull requests still waiting for you and marks where you asked for changes. The ones you approved fold away.</p>
           <p class="check">You choose the agent and the model for the guide and for the tour. Nothing is generated until you open a pull request, so no AI credits are spent by accident.</p>
         </div>
         <picture class="shot">
           <source srcset="screenshots/web-overview-dark.png" media="(prefers-color-scheme: dark)">
-          <img src="screenshots/web-overview-light.png" width="2560" height="1640" loading="lazy" alt="The overview of a pull request: description and discussion on the left, and a column with status, reviewers, builds, size and changed files on the right.">
+          <img src="screenshots/web-overview-light.png" width="2560" height="1640" loading="lazy" alt="The overview of a pull request: description, code comments and discussion on the left, and a column with status, reviewers, builds, size and changed files on the right.">
         </picture>
       </article>
     </section>
 
     <section class="stops follow">
+      <article class="stop">
+        <div>
+          <h3>See what reviewers said about yours</h3>
+          <p>Your own pull requests have their own list in the sidebar. Each one tells you at a glance how many threads are open, who approved, and whether the build failed. A dot marks the ones with new comments.</p>
+          <p>Open one and you get the feedback instead of a guide: open threads first, each with the code it is about, and a tag where the last word is not yours. Reply and resolve right there.</p>
+          <p class="check">On request, the agent sorts all comments into changes, questions and small things.</p>
+        </div>
+        <picture class="shot">
+          <source srcset="screenshots/web-feedback-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="screenshots/web-feedback-light.png" width="2560" height="1640" loading="lazy" alt="The feedback view of your own pull request: five open threads, each with the lines of code it is about, tags for new comments and for threads that wait for you, and reviewers and builds in a column on the right.">
+        </picture>
+      </article>
       <article class="stop">
         <div>
           <h3>Bitbucket and GitHub in one place</h3>
