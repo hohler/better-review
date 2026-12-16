@@ -111,6 +111,8 @@ const digestErr = new Map(); // digest key -> error text
 const errors = {};
 let current = null;
 const prs = new Map(); // key -> Promise<{pr, files}>
+const pins = new Map(); // key -> { hash, files }: the commit the open pull request is being reviewed at
+const hashes = new Map(); // key -> commit hash that guide and tour in memory were written for
 const guides = new Map(); // key -> Promise<guide>
 const guideDone = new Map(); // key -> guide
 let tab = 'overview';
@@ -151,7 +153,14 @@ function loadPr(repo, id) {
     const p = (async () => {
       const pr = JSON.parse(await invoke('pr', { repo, id }));
       syncState(repo, id, pr);
-      const files = parseDiff(await invoke('diff', { repo, id, hash: pr.source.commit.hash }));
+      const hash = pr.source.commit.hash;
+      // A push during a review must not swap the code under the reader: the commit they started with stays until they ask for the new one.
+      const pin = pins.get(k);
+      if (pin && pin.hash !== hash) return { pr: { ...pr, source: { ...pr.source, commit: { ...pr.source.commit, hash: pin.hash } } }, files: pin.files, newer: hash };
+      // Guide and tour explain one commit: after a push they are written again.
+      if (hashes.has(k) && hashes.get(k) !== hash) for (const m of [guides, guideDone, tours, tourDone]) m.delete(k);
+      hashes.set(k, hash);
+      const files = parseDiff(await invoke('diff', { repo, id, hash }));
       return { pr, files };
     })();
     p.catch(() => prs.delete(k));
@@ -350,6 +359,7 @@ async function select(repo, id, keepScroll) {
   if (!keepScroll) visit = { k, since: load(seenKey(repo, id), Infinity) };
   renderSide();
   if (!keepScroll) {
+    pins.clear(); // only the open pull request is held at its commit
     // A newly opened PR starts on Overview, which needs no AI. Guide and Tour are written when their tab is opened.
     tab = 'overview';
     set(main, spinner('Loading the pull request'));
@@ -357,6 +367,7 @@ async function select(repo, id, keepScroll) {
   try {
     const data = await loadPr(repo, id);
     if (current !== k) return;
+    if (!pins.has(k)) pins.set(k, { hash: data.pr.source.commit.hash, files: data.files });
     draw(repo, id, data);
     if (keepScroll) main.scrollTop = y;
     renderSide(); // opening my own pull request clears its "new comments" dot
@@ -863,6 +874,25 @@ function draw(repo, id, data, guide) {
     await reload(repo, id);
   };
   post.linesOnly = gh; // GitHub keeps only comments on a line pending
+  // twg cannot finish a Bitbucket review, so each pending comment is posted again as a normal one and its pending copy deleted.
+  // A reply to a comment that is itself pending stays pending: the id of its new parent is not known.
+  const publish = async () => {
+    for (const c of comments.filter((c) => c.pending && !comments.find((x) => x.id === c.parent?.id)?.pending)) {
+      const at = c.inline ? { path: c.inline.path, ...(c.inline.to != null ? { line: c.inline.to } : { fromLine: c.inline.from ?? undefined }) } : {};
+      await invoke('comment', { repo, id, text: c.content?.raw ?? '', ...at, replyTo: c.parent ? String(c.parent.id) : undefined });
+      await invoke('comment_delete', { repo, id, comment: String(c.id) });
+    }
+  };
+  // The author pushed during the review: take the new commit, and keep the reviewed mark of every file whose diff is the same.
+  const loadNew = async (e) => {
+    e.target.disabled = true;
+    pins.delete(key(repo, id));
+    prs.delete(key(repo, id));
+    const fresh = await loadPr(repo, id);
+    const nkey = `reviewed:${repo}#${id}:${fresh.pr.source.commit.hash}`;
+    save(nkey, [...new Set([...load(nkey, []), ...fresh.files.filter((f) => reviewed.has(f.path) && JSON.stringify(byPath[f.path]?.hunks) === JSON.stringify(f.hunks)).map((f) => f.path)])]);
+    select(repo, id, true);
+  };
   const act = (action) => async (e) => {
     // Taking back an approval needs a second click within 4 seconds, so a stray click cannot do it.
     if (action === 'unapprove' && !e.target.dataset.armed) {
@@ -883,6 +913,7 @@ function draw(repo, id, data, guide) {
     if (gh && action === 'request-changes' && !pendingCount) return askReason();
     e.target.disabled = true;
     try {
+      if (!gh && pendingCount && (action === 'approve' || action === 'request-changes')) await publish();
       await invoke('review', { repo, id, action });
       await reload(repo, id);
     } catch (ex) {
@@ -1170,7 +1201,7 @@ function draw(repo, id, data, guide) {
       h(
         'div',
         { className: 'acts' },
-        pendingCount > 0 && h('button', { className: 'on warn', textContent: `${pendingCount} pending · finish in ${host}`, title: gh ? 'Pending comments are published when you approve or request changes here, or finish the review on GitHub' : 'Pending comments are published when you finish the review in Bitbucket', onclick: () => invoke('open_url', { url: pr.links.html.href }) }),
+        pendingCount > 0 && h('button', { className: 'on warn', textContent: `${pendingCount} pending · finish in ${host}`, title: `Pending comments are published when you approve or request changes here, or finish the review ${gh ? 'on GitHub' : 'in Bitbucket'}`, onclick: () => invoke('open_url', { url: pr.links.html.href }) }),
         h('button', { textContent: `Open in ${host}`, onclick: () => invoke('open_url', { url: pr.links.html.href }) }),
         !own && h('button', { className: changes ? 'ask on' : 'ask', textContent: changes ? '● Changes requested' : 'Request changes', onclick: act(changes ? 'remove-request-changes' : 'request-changes') }),
         !own && h('button', { className: mine?.approved ? 'on' : 'primary', textContent: mine?.approved ? '✓ Approved' : 'Approve', onclick: act(mine?.approved ? 'unapprove' : 'approve') }),
@@ -1188,6 +1219,7 @@ function draw(repo, id, data, guide) {
       h('code', { className: 'branch', title: 'Target branch', textContent: pr.destination.branch.name }),
       h('span', { className: 'where', textContent: `${shortRepo(repo)} #${id}` }),
     ),
+    data.newer && h('div', { className: 'box newer' }, h('span', { textContent: 'New commits were pushed while you were reviewing. You still see the version you started with.' }), h('button', { textContent: 'Load the new version', title: 'Guide and tour are written again. Files that did not change stay reviewed.', onclick: (e) => loadNew(e).catch((ex) => ((e.target.disabled = false), alert(ex))) })),
     views[tab](),
   );
   // The toolbar may wrap onto several lines; everything that sticks below it follows its real height.
